@@ -1,0 +1,91 @@
+---
+title: "Computer Lab 2 Block 1"
+subtitle: "732A99 Machine Learning"
+author: "Giulio Collazuol (giuco986), Valentín Rapetti (marra415), Sebastián Soriano Pérez (sebso409)"
+date: "`r Sys.Date()`"
+output: pdf_document
+header-includes:
+  # Keeps figures and tables where they are in the text instead of floating
+  - \usepackage{float}
+  - \floatplacement{figure}{H}
+  - \floatplacement{table}{H}
+---
+
+```{r setup, include=FALSE}
+# Code is hidden in the report body and printed in full in the Appendix
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+
+# Run chunks from the lab folder (lab2/, one level above report/), so paths
+# like "data/tecator.csv" work when knitting. In an R terminal started at the
+# project root, run setwd("lab2") first
+knitr::opts_knit$set(root.dir = "..")
+```
+
+# Assignment 1. Explicit regularization
+
+```{r a1-data}
+tecator <- read.csv("data/tecator.csv")
+```
+
+## 1. Linear regression
+
+## 2. LASSO cost function
+
+## 3. LASSO coefficients and the penalty factor
+
+## 4. Ridge regression
+
+## 5. Cross-validation for the optimal LASSO model
+
+# Assignment 2. Decision trees and logistic regression for bank marketing
+
+```{r a2-data}
+# Fields are separated by ";", so read.csv2 is used.
+# stringsAsFactors = TRUE reads the categorical variables as factors
+bank <- read.csv2("data/bank-full.csv", stringsAsFactors = TRUE)
+```
+
+## 1. Data preparation and partitioning
+
+## 2. Decision trees with different settings
+
+## 3. Optimal tree depth
+
+## 4. Test performance of the optimal tree
+
+## 5. Classification with a loss matrix
+
+## 6. ROC curves for the optimal tree and logistic regression
+
+# Assignment 3. Principal components and implicit regularization
+
+```{r a3-data}
+communities <- read.csv("data/communities.csv")
+```
+
+## 1. PCA with eigen()
+
+## 2. PCA with princomp()
+
+## 3. Linear regression
+
+## 4. Optimization with BFGS and early stopping
+
+# Assignment 4. Theory
+
+## What are the practical approaches for reducing the expected new data error, according to the book?
+
+## What important aspect should be considered when selecting minibatches, according to the book?
+
+## Provide an example of modifications in a loss function and in data that can be done to take into account the data imbalance, according to the book
+
+# Appendix: Code
+
+```{r appendix, results="asis"}
+# Prints the code of every chunk (except setup and this one) as its own block,
+# with the chunk label above it
+for (label in setdiff(knitr::all_labels(), c("setup", "appendix"))) {
+  code <- paste(knitr::knit_code$get(label), collapse = "\n")
+  cat("\n\n**", label, "**\n\n```r\n", code, "\n```\n", sep = "")
+}
+```

@@ -1,9 +1,9 @@
-# Machine Learning – Computer labs, block 1
+# Machine Learning – Computer labs
 
 ```
-lab01/      Lab 1 (k-NN, linear/logistic regression)
-lab02/      Lab 2 (regularization, decision trees, PCA)
-lab03/      Lab 3 (kernel methods, SVMs, neural networks)
+lab1/       Lab 1 (k-NN, linear/logistic regression)
+lab2/       Lab 2 (regularization, decision trees, PCA)
+lab3/       Lab 3 (kernel methods, SVMs, neural networks)
 renv/       Shared R environment for all labs (renv.lock at the root)
 ```
 
@@ -16,5 +16,5 @@ report/     labN_report.Rmd – all code and answers; knits to the PDF report
 ```
 
 Start R at the repository root (so `.Rprofile` activates renv) and knit a
-report with, e.g., `rmarkdown::render("lab01/report/lab1_report.Rmd")`.
+report with, e.g., `rmarkdown::render("lab1/report/lab1_report.Rmd")`.
 All code is printed automatically in the appendix at the end of each PDF.
