@@ -47,15 +47,294 @@ bank <- read.csv2("data/bank-full.csv", stringsAsFactors = TRUE)
 
 ## 1. Data preparation and partitioning
 
+```{r a2-split}
+# Removes duration: it is only known after the call has ended, so it cannot be
+# used in a realistic predictive model
+bank <- bank[, names(bank) != "duration"]
+
+# Partitions the data 40/30/30 into training, validation and test sets
+# (partitioning code from Lecture 2a)
+n <- dim(bank)[1]
+set.seed(12345)
+id_train <- sample(1:n, floor(n * 0.4))
+bank_train <- bank[id_train, ]
+
+id_tmp <- setdiff(1:n, id_train)
+set.seed(12345)
+id_valid <- sample(id_tmp, floor(n * 0.3))
+bank_valid <- bank[id_valid, ]
+
+id_test <- setdiff(id_tmp, id_valid)
+bank_test <- bank[id_test, ]
+```
+
 ## 2. Decision trees with different settings
+
+```{r a2-trees}
+library(tree)
+
+# Fits three trees to the training data, changing one default setting at a
+# time: (a) default settings, (b) smallest allowed node size of 7000 and
+# (c) minimum deviance of 0.0005
+tree_a <- tree(y ~ ., data = bank_train)
+tree_b <- tree(
+  y ~ ., data = bank_train,
+  control = tree.control(nobs = nrow(bank_train), minsize = 7000)
+)
+tree_c <- tree(
+  y ~ ., data = bank_train,
+  control = tree.control(nobs = nrow(bank_train), mindev = 0.0005)
+)
+```
+
+```{r a2-trees-errors}
+# Defines missclass function to calculate the misclassification rate
+missclass <- function(true, predicted) {
+  mean(true != predicted)
+}
+
+# Defines n_leaves function to count the leaves of a tree
+n_leaves <- function(fit) {
+  sum(fit$frame$var == "<leaf>")
+}
+
+# Shows the number of leaves and the training and validation misclassification
+# rates of each tree
+trees <- list(
+  "(a) Default settings" = tree_a,
+  "(b) Smallest node size 7000" = tree_b,
+  "(c) Minimum deviance 0.0005" = tree_c
+)
+knitr::kable(
+  data.frame(
+    Leaves = sapply(trees, n_leaves),
+    Training = sapply(trees, function(fit) {
+      pred <- predict(fit, newdata = bank_train, type = "class")
+      missclass(bank_train$y, pred)
+    }),
+    Validation = sapply(trees, function(fit) {
+      pred <- predict(fit, newdata = bank_valid, type = "class")
+      missclass(bank_valid$y, pred)
+    })
+  ),
+  digits = c(0, 4, 4),
+  caption = "Number of leaves and misclassification rates of the three trees."
+)
+```
 
 ## 3. Optimal tree depth
 
+```{r a2-pruning}
+# Prunes tree (c) to 2-50 leaves and gets the deviance of each pruned tree on
+# the training and validation data. The deviances are divided by the number of
+# observations so that both sets are on the same scale
+pruning <- t(sapply(2:50, function(k) {
+  pruned <- prune.tree(tree_c, best = k)
+  pred_valid <- predict(pruned, newdata = bank_valid, type = "tree")
+  c(
+    leaves = n_leaves(pruned),
+    dev_train = deviance(pruned) / nrow(bank_train),
+    dev_valid = deviance(pred_valid) / nrow(bank_valid)
+  )
+}))
+
+# When no subtree has exactly k leaves, prune.tree() returns the next larger
+# one, so only the sizes that exist in the pruning sequence are kept
+pruning <- as.data.frame(pruning[pruning[, "leaves"] == 2:50, ])
+
+# Optimal number of leaves: the one with the lowest validation deviance
+best_leaves <- pruning$leaves[which.min(pruning$dev_valid)]
+tree_opt <- prune.tree(tree_c, best = best_leaves)
+```
+
+```{r a2-pruning-plot, fig.width=6, fig.height=4, fig.cap="Training and validation deviance per observation of tree (c) pruned to 2--50 leaves."}
+# Plots the training and validation deviances against the number of leaves
+dev_range <- range(pruning$dev_train, pruning$dev_valid)
+plot(
+  pruning$leaves, pruning$dev_train,
+  type = "b", pch = 20, col = "blue", ylim = dev_range,
+  xlab = "Number of leaves", ylab = "Deviance per observation"
+)
+lines(pruning$leaves, pruning$dev_valid, type = "b", pch = 20, col = "red")
+
+# Dashed line and label at the optimal number of leaves
+abline(v = best_leaves, lty = 2, col = "grey50")
+text(
+  best_leaves, dev_range[2], paste("optimal:", best_leaves, "leaves"),
+  pos = 4, cex = 0.85, col = "grey30"
+)
+legend(
+  "bottomleft",
+  legend = c("Training", "Validation"),
+  col = c("blue", "red"), lty = 1, pch = 20, bty = "n"
+)
+```
+
+```{r a2-importance}
+# Gets the decrease in deviance of every split in the optimal tree (the
+# children of node k are nodes 2k and 2k + 1) and adds it up by variable
+frame <- tree_opt$frame
+nodes <- as.numeric(rownames(frame))
+splits <- which(frame$var != "<leaf>")
+split_vars <- as.character(frame$var[splits])
+dev_children <- sapply(nodes[splits], function(k) {
+  sum(frame$dev[match(c(2 * k, 2 * k + 1), nodes)])
+})
+decrease <- frame$dev[splits] - dev_children
+importance <- sort(tapply(decrease, split_vars, sum), decreasing = TRUE)
+
+# Shows the number of splits, the total decrease in deviance per variable and
+# its share of the total
+knitr::kable(
+  data.frame(
+    Splits = as.vector(table(split_vars)[names(importance)]),
+    Decrease = as.vector(importance),
+    Share = as.vector(importance / sum(importance)),
+    row.names = names(importance)
+  ),
+  digits = c(0, 1, 3),
+  caption = paste(
+    "Number of splits and total decrease in training deviance per variable",
+    "in the optimal tree."
+  )
+)
+```
+
+```{r a2-tree-plot, fig.width=10, fig.height=7, fig.cap="Structure of the optimal tree. Each leaf shows its predicted class."}
+# Plots the optimal tree with the split conditions and predicted classes.
+# type = "uniform" gives every level the same height (by default, branch
+# lengths are proportional to the decrease in deviance, which squeezes the
+# deeper splits together). xpd = NA lets long labels go past the plot edges,
+# and the wider right margin leaves room for the long job label
+par(xpd = NA, mar = c(1, 1, 1, 4))
+plot(tree_opt, type = "uniform")
+text(tree_opt, pretty = 0, cex = 0.55)
+```
+
 ## 4. Test performance of the optimal tree
+
+```{r a2-test}
+# Defines get_metrics function to calculate the accuracy, precision, recall and
+# F1 score from a confusion matrix, with "yes" as the positive class
+get_metrics <- function(cm) {
+  tp <- cm["yes", "yes"]
+  fp <- cm["no", "yes"]
+  fn <- cm["yes", "no"]
+  precision <- tp / (tp + fp)
+  recall <- tp / (tp + fn)
+  c(
+    Accuracy = sum(diag(cm)) / sum(cm),
+    Precision = precision,
+    Recall = recall,
+    F1 = 2 * precision * recall / (precision + recall)
+  )
+}
+
+# Classifies the test data with the optimal tree
+pred_opt <- predict(tree_opt, newdata = bank_test, type = "class")
+cm_opt <- table(True = bank_test$y, Predicted = pred_opt)
+
+knitr::kable(
+  cm_opt,
+  caption = paste(
+    "Confusion matrix of the optimal tree on the test data.",
+    "Rows are the true classes, columns the predicted classes."
+  )
+)
+knitr::kable(
+  t(get_metrics(cm_opt)),
+  digits = 4, format.args = list(nsmall = 4),
+  caption = "Performance of the optimal tree on the test data."
+)
+```
 
 ## 5. Classification with a loss matrix
 
+```{r a2-loss}
+# Loss matrix: rows are the observed classes, columns the predicted classes
+loss <- matrix(
+  c(0, 5,
+    1, 0),
+  nrow = 2, byrow = TRUE,
+  dimnames = list(Observed = c("yes", "no"), Predicted = c("yes", "no"))
+)
+
+# Predicted class probabilities of the optimal tree (columns "no" and "yes")
+probs_opt <- predict(tree_opt, newdata = bank_test)
+
+# Classifies each observation as the class with the lowest expected loss:
+# predicting "yes" has expected loss loss["no", "yes"] * p(no), and
+# predicting "no" has expected loss loss["yes", "no"] * p(yes)
+loss_yes <- loss["no", "yes"] * probs_opt[, "no"]
+loss_no <- loss["yes", "no"] * probs_opt[, "yes"]
+pred_loss <- factor(ifelse(loss_yes < loss_no, "yes", "no"),
+                    levels = c("no", "yes"))
+cm_loss <- table(True = bank_test$y, Predicted = pred_loss)
+
+knitr::kable(
+  cm_loss,
+  caption = paste(
+    "Confusion matrix of the optimal tree with the loss matrix on the test",
+    "data. Rows are the true classes, columns the predicted classes."
+  )
+)
+
+# Compares the test performance without (step 4) and with the loss matrix
+knitr::kable(
+  rbind(
+    "Without loss matrix" = get_metrics(cm_opt),
+    "With loss matrix" = get_metrics(cm_loss)
+  ),
+  digits = 4, format.args = list(nsmall = 4),
+  caption = "Performance of the optimal tree on the test data."
+)
+```
+
 ## 6. ROC curves for the optimal tree and logistic regression
+
+```{r a2-roc}
+# Fits a logistic regression model to the training data
+logreg <- glm(y ~ ., data = bank_train, family = "binomial")
+
+# Predicted probabilities of "yes" on the test data for both models
+p_tree <- predict(tree_opt, newdata = bank_test)[, "yes"]
+p_logreg <- predict(logreg, newdata = bank_test, type = "response")
+
+# Defines get_roc function to calculate the TPR and FPR for each threshold,
+# classifying an observation as "yes" when p(yes | x) > threshold
+get_roc <- function(p_yes, true, thresholds) {
+  t(sapply(thresholds, function(threshold) {
+    pred_yes <- p_yes > threshold
+    c(
+      TPR = sum(pred_yes & true == "yes") / sum(true == "yes"),
+      FPR = sum(pred_yes & true == "no") / sum(true == "no")
+    )
+  }))
+}
+
+thresholds <- seq(0.05, 0.95, by = 0.05)
+roc_tree <- get_roc(p_tree, bank_test$y, thresholds)
+roc_logreg <- get_roc(p_logreg, bank_test$y, thresholds)
+```
+
+```{r a2-roc-plot, fig.width=5, fig.height=5, fig.cap="ROC curves of the optimal tree and the logistic regression model on the test data, for thresholds $\\pi = 0.05, 0.10, \\ldots, 0.95$."}
+# Plots the ROC curves (TPR against FPR) of both models
+plot(
+  roc_tree[, "FPR"], roc_tree[, "TPR"],
+  type = "b", pch = 20, col = "blue", xlim = c(0, 1), ylim = c(0, 1),
+  xlab = "False positive rate (FPR)", ylab = "True positive rate (TPR)"
+)
+lines(roc_logreg[, "FPR"], roc_logreg[, "TPR"], type = "b", pch = 20,
+      col = "red")
+
+# Diagonal: a classifier that guesses at random
+abline(0, 1, lty = 2, col = "grey50")
+legend(
+  "bottomright",
+  legend = c("Optimal tree", "Logistic regression"),
+  col = c("blue", "red"), lty = 1, pch = 20, bty = "n"
+)
+```
 
 # Assignment 3. Principal components and implicit regularization
 
