@@ -60,16 +60,203 @@ bank <- read.csv2("data/bank-full.csv", stringsAsFactors = TRUE)
 # Assignment 3. Principal components and implicit regularization
 
 ```{r a3-data}
-communities <- read.csv("data/communities.csv")
+communities <- read.csv("data/communities.csv", header = TRUE)
 ```
+communities.csv is a dataset containing 1994 entries for 101 variable. The main studied variable 
+is studied is ViolentCrimesPerPop which represents the total number of violent crimes
+per 100K population.
 
 ## 1. PCA with eigen()
 
+```{r a3_task_1, include=FALSE}
+
+# Scaling the data
+X <- communities[,colnames(communities) != "ViolentCrimesPerPop"]
+n <- nrow(X)
+XScaled <- scale(X)
+XScaled<- as.matrix(XScaled)
+
+# Obtaining eigenvalues and eigenvectors form the data covariance matrix
+auto <- eigen(1/n * t(XScaled) %*% XScaled)
+# Function to get the number of component to have at least 95% of the variance of the data
+trova_valori<-function(){
+  i<- 1
+  while(sum(auto$values[1:i])/sum(auto$values) < 0.95){
+    i = i+1
+  }
+  i
+}
+trova_valori()
+#Variance explained by the first two principal components
+auto$values[1]/sum(auto$values)
+auto$values[2]/sum(auto$values)
+```
+We start by scaling the data and implementing PCA using the eigen() function. We can find that we need the first 35 principal components to have a fraction of the variance greater or equal to 95%. 
+In particular the first and second principal components explain respectivey 25.0% and 16.9% of the variance
+
 ## 2. PCA with princomp()
+```{r a3-PCA, include=FALSE}
+#PCA analysis
+cPrinc <- princomp(XScaled)
+lambda <- cPrinc$sdev^2
+U <- cPrinc$loadings
+sprintf("%2.3f",lambda/sum(lambda)*100)
+```
+Now we will do the principal component analysis using the princomp() function.
+The following graph is the traceplot of the first PC
+
+```{r a3-TracePlotPC1, echo=FALSE}
+#PCA analysis
+plot(U[,1], main = "Traceplot, PC1", xlab = "variable index", ylab = "coefficient")
+```
+
+The five features which contribute mostly (by the absolute value) to the first principal component are
+
+```{r a3-5variables, echo=FALSE}
+#The five variables that contribuite the most to the first PC
+index5Pc1 <- order(abs(U[,1]), decreasing = TRUE )[1:5]
+colnames(X[,index5Pc1])
+```
+
+Which are respectively: median family income, median household income; percentage of kids in family housing
+with two parents; percentage of households with investment / rent income in 1989; percentage of people under the poverty level.
+Four of those five features are a measure of the overall richness and we expect them to be related to the feature total number of violent crimes per 100K popuation. In the following graph we can see the relationship.
+
+```{r a3-PCplot, echo=FALSE}
+#Plot of the PC scores in the
+#coordinates (PC1, PC2) in which the color of the points is given by
+#ViolentCrimesPerPop
+dataPlot32 <- data.frame(PC1 = cPrinc$scores[,1], PC2 = cPrinc$scores[,2], z = communities$ViolentCrimesPerPop) 
+ggplot2::ggplot(dataPlot32, ggplot2::aes(PC1,PC2, color=z))+
+  ggplot2::geom_point(size = 2) +
+  ggplot2::scale_color_gradient(low = "blue", high = 'yellow')+ 
+  ggplot2::labs(title = "Plot of the first two PC")
+
+```
+
+The graph displays the observations projected onto the first two principal components, with points coloured according to the ViolentCrimesPerPop variable. It is clearly visible a positive correlation between the the target variable and the first principal component: as the value of the latter increases the colour become brighter.
+We cannot say the same for the second principal component, as no clear relationship pattern can be identified.
 
 ## 3. Linear regression
 
+
+```{r a3-lreg, include=FALSE}
+#Divide and scale the data
+set.seed(12345)
+id <- sample(1:n, floor(n*0.5))
+train3 <- communities[id,]
+test3 <-communities[-id,]
+scaler <- caret::preProcess(train3, method = c("center", "scale"))
+train3S <- predict(scaler, train3)
+test3S <- predict(scaler, test3)
+
+#estimate the model
+modellolm <- lm (ViolentCrimesPerPop~. -1, data = train3S)
+```
+
+We will now split the data in the training dataset and the test one, then we scale and estimate a linear regression model in which ViolentCrimesPerPop is the dependent variable and the other 100 features are the covariates. The following results are the train and test mean squared error:
+
+```{r a3-MSE, echo=FALSE}
+#Divide and scale the data
+XtrainS <- as.matrix(train3S[,colnames(train3S) != "ViolentCrimesPerPop"])
+XtestS <- as.matrix(test3S[,colnames(test3S) != "ViolentCrimesPerPop"])
+ytestS <- test3S[,colnames(test3S) == "ViolentCrimesPerPop"]
+ytrainS <- train3S[,colnames(train3S) == "ViolentCrimesPerPop"]
+
+beta_hat <- solve(t(XtrainS) %*% XtrainS) %*% t(XtrainS) %*% ytrainS
+
+fit_train_values <- XtrainS %*% beta_hat
+fit_test_values <- XtestS %*% beta_hat
+trainMSE <- 1/length(fit_train_values) * sum((ytrainS-fit_train_values)^2)
+testMSE <- 1/length(fit_test_values) * sum((ytestS-fit_test_values)^2)
+cat("the train MSE is:",trainMSE)
+cat("the test MSE is:",testMSE)
+```
+
+The train error is smaller than the test one, as expected; the difference, while not huge, is significant, this suggests that the model could be suffering from overfitting or that the model is not able to explain part of the variability. 
+
 ## 4. Optimization with BFGS and early stopping
+
+We will now Implement a function that depends on parameter vector $\theta$ and represents the
+cost function for linear regression without intercept on the training data set. This function is the squared error function:$(X\theta-y)^\top (X\theta-y)$, with theta the parameters we want to optimize.
+
+```{r a3-costFun, include=FALSE}
+#Squared error function. The function also updates the vectors containing the train and test MSE each time it #is called, with the new MSE obtained By the new theta
+trainErrorVector <- c()
+testErrorVector <- c()
+CostFun <- function(theta){
+  
+  predTrain <- XtrainS %*% theta
+  predTest <- XtestS %*% theta
+  
+  trainErrorVector <<- c(
+    trainErrorVector,
+    mean((ytrainS - predTrain)^2)
+  )
+  
+  testErrorVector <<- c(
+    testErrorVector,
+    mean((ytestS - predTest)^2)
+  )
+  
+  squaredSum <- sum((ytrainS - predTrain)^2)
+  
+  return(squaredSum)
+}
+```
+
+Using the optim function with the BFGS method we find the optimum theta. However we are interessed to the parameter optimized over the test error, not the train one, so we use the early stopping criterion to select the optimal theta. To use this method we store the values of the train and test MSE, every time optim() estimates a new theta (so not for every BFGS iteration, as for every iteration theta is estimated multiple times) and we select the theta with the least MSE. The following graph shows the logarithm of the values of the train and test MSE over the successive estimations, staring from the 1001th estimation.
+
+```{r a3-PlotIterations, echo=FALSE}
+#We set the initial values of the parameter to zero
+theta0 <- rep(0, ncol(XtrainS))
+
+#We call the function optim
+fit <- optim(
+  par = theta0,
+  fn = CostFun,
+  method = "BFGS"
+)
+#we secect the optimum theta by the eary stopping criterion 
+bestIter <- which.min(testErrorVector)
+
+#We plot the graph
+
+x <- 1000:length(trainErrorVector)
+plot(
+  x,
+  log10(trainErrorVector[x]),
+  main = "Log MSE over iterations",
+  col = "blue",
+  pch = 16,
+  xlab = "Iteration",
+  ylab = "log10(MSE)"
+)
+points(
+  x,
+  log10(testErrorVector[x]),
+  col = "red",
+  pch = 1
+)
+abline(v = bestIter, col = "black", lty = 2)
+legend(
+  "topright",
+  legend = c("Train", "Test", "Best Test Error"),
+  col = c("blue", "red", "black"),
+  pch = c(16, 1, NA),
+  lty = c(NA, NA, 2)
+)
+```
+
+It's visible from the graph that both the test and the train MSE decrease over time even if the the test error is always superior to the train one, as expected. The best theta according to the early stopping criterion is found near the optimum of the function:
+
+```{r a3-Theta_optimized, echo=FALSE}
+cat("The optimum theta is foun at iteration numeber",bestIter)
+cat("Its train MSE is", trainErrorVector[bestIter])
+cat("Its test MSE is", testErrorVector[bestIter])
+```
+
+As we can se the mean squared errors are almost the same of what we got at point three. This is expected because we are optimizing the same function, here numerically, at point three in closed form. The slight difference is caused by the early stopping, here we are looking for the least test error, not the train. A a result the stopped train MSE is a bit higher the the one estimated at point three, and the opposite can be said about test error. As a result we think that the problem is not overfitting but the inability of this linear model to explain the predicted variable.  
 
 # Assignment 4. Theory
 
@@ -78,7 +265,7 @@ communities <- read.csv("data/communities.csv")
 ## What important aspect should be considered when selecting minibatches, according to the book?
 
 ## Provide an example of modifications in a loss function and in data that can be done to take into account the data imbalance, according to the book
-
+When dealing with data imbalance in binary classification problems the book suggests to modify the misclassification loss function in $L(y,\hat y) = \begin{cases} 0, & if\ y = \hat y \\  1, & if\ y \neq \hat y \ and \ y=-1   \\ C, & if\ y \neq \hat y \ and \ y=1   \end{cases}$ or else to duplicate all positive training data $C$ times in the training data. This where C is the times the cost of not predicting y =1 correctly is higher than not predicting y = -1. These methods can be find at pages 105 and 106 of the book.
 # Appendix: Code
 
 ```{r appendix, results="asis"}
