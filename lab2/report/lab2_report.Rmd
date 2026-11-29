@@ -47,7 +47,17 @@ train <- predict(scaler, train_unscaled)
 test <- predict(scaler, test_unscaled)
 ```
 
+For this section we will be working with the tecator dataset. This contains the 100 channel spectrum of infrared absorbance and 
+fat content of samples of meat, with this last variable being our target to predict. The dataset contains other features that are ignored.
+We do a 50/50 train-test split, and scale the data using caret.
+
 ## 1. Linear regression
+
+For a linear model with input X and output Y, we have that: $$Y_i=\beta_0+\displaystyle\sum_{j=1}^{100}\beta_{j}X_{ij}+\epsilon_{i}$$
+
+Assuming that the error $\epsilon_{i}$ has a normal distribution $\mathcal{N}(0, \sigma^2)$ we get that the probability model for the output is:
+
+$$Y_{i} \mid X_{i} \sim \mathcal{N}\left( \beta_0+\sum_{j=1}^{100}\beta_jX_{ij}, \sigma^2 \right) $$
 
 ```{r a1-linreg}
 # Train, predict, and calculate errors
@@ -63,7 +73,15 @@ test_mse <- mean( (test$Fat - test_pred)**2 )
 cat("For the training data we get a MSE of", train_mse, "and for the test", test_mse, "\n")
 ```
 
+We see that the MSE for the train dataset is almost zero, while for the test we get a much bigger error. This implies that the model was overfitted, meaning that it fails to generalize to new data.
+This is a very poor model as it only works for predicting the data we already have. 
+
+
 ## 2. LASSO cost function
+
+When trying to optimize for the LASSO regression, the cost function to optimize is:
+
+$$\mathcal{L}(\beta)=\frac{1}{n}\displaystyle\sum_{i=1}^{n}\left(y_i-\beta_{0}-\displaystyle\sum_{j=1}^{n}\beta_{j}X_{ij}\right)^2+\lambda\displaystyle\sum_{j=1}^{n}|\beta_{j}|  $$
 
 ```{r a1-lasso}
 # We have to separate the input, from the output (last column)
@@ -88,9 +106,12 @@ cat("If we want only 3 features with the Lasso Regularization, lambda should be"
 cat("This corresponds to log(lambda) being in between", log(min(lambda_values)), "and", log(max(lambda_values)), "\n")
 ```
 
-## 3. LASSO coefficients and the penalty factor
+## 3. Ridge regression
 
-## 4. Ridge regression
+In the figure we can see how the values of the regression coefficients change according to $log(\lambda)$. For negative values, we have that $\lambda$ is small, and the coefficients are penalized very little.
+We can see that for both LASSO and Ridge all the coefficients get their maximum value when $\lamda$ is small. As $\lambda$ increases, the coefficients' values decreases as well.
+In the case of LASSO, some coefficients are discarded, while for Ridge, they never do (all of the coefficients are non-zero). For LASSO we can see that depending on the value selected,
+the amount of non-zero features that we will have. For both graphs we expect the minimum $\lambda$ to represent the overfitted model, while its maximum an underfitted one.
 
 ```{r a1-ridge, fig.cap="Coefficients of the LASSO (left) and ridge (right) regressions against $\\log(\\lambda)$. The top axis shows the number of non-zero coefficients."}
 # Same as the Lasso, but with alpha = 0
@@ -121,7 +142,19 @@ plot(lasso_model, xvar = "lambda", sign.lambda = 1, main = "LASSO regression")
 plot(ridge_model, xvar = "lambda", sign.lambda = 1, main = "Ridge regression")
 ```
 
-## 5. Cross-validation for the optimal LASSO model
+For the LASSO model, we managed to find a value of $\lambda$ so that we only have 3 features. If we try to achieve a similar result for the Ridge model, we find that it is not possible.
+In this example we set an arbitrary small threshold (1e-2), and we find that for some values of $\lambda$ there are only 4 features that are above it. However, when we compare 
+the values of the coefficients above the threshold with those below it, we find that they are not so different so as to ignore those. Therefore we can conlcude that it is not possible in 
+this Ridge model to ignore some of the features.  
+
+## 4. Cross-validation for the optimal LASSO model
+
+Figure 2 shows how the CV score changes according to the value of $log(\lambda)$. As expected, for big $\lambda$ the model is underfitted and has big error, and the optimal value of $\lambda$
+is non-zero (our original model was overfitting). In the figure we can see that for $log(\lambda)=-4$, the margin bars are outside of the margin bars for the optimal $\lambda$.
+Therefore, there is indeed a statistical significance to choosing the optimal lambda over $log(\lambda)=-4$.
+
+In Figure 3 we can see that our predictions follow the trend of the red-dashed line (perfect prediction). We can see that there are some anomalies, one in the center and the right cluster,
+that have a worse prediction than the rest of the set. However, overall the predictions were good.
 
 ```{r a1-cv, out.width="100%", fig.cap=c("Cross-validation MSE of the LASSO model against $\\log(\\lambda)$, with error bars of one standard error. The dotted lines mark the optimal $\\lambda$ and the largest $\\lambda$ within one standard error of it.", "Predicted against observed Fat for the test data, using the LASSO model with the optimal $\\lambda$. The red dashed line marks perfect predictions.")}
 # cv.glmnet() splits the data into folds at random, so the seed is set first
@@ -721,6 +754,11 @@ As we can see, the mean squared errors are almost the same as what we got at poi
 # Assignment 4. Theory
 
 ## What are the practical approaches for reducing the expected new data error, according to the book?
+To reduce the expected new data error, there are several proposed methods.
+1. Increasing the number of training observations (helps with the generalization)
+2. Choosing an appropiate model complexity. This is a tradeoff between the generalization error and the training error.
+3. Using cross-validation to select the optimal hyperparameters.
+4. Choose the correct model. Different methods, and different models can have unexpected results. 
 
 ## What important aspect should be considered when selecting minibatches, according to the book?
 A mini-batch is a small part of the training data, usually 10, 100 or 1000 data 
