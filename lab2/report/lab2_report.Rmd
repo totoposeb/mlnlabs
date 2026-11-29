@@ -24,18 +24,122 @@ knitr::opts_knit$set(root.dir = "..")
 # Assignment 1. Explicit regularization
 
 ```{r a1-data}
-tecator <- read.csv("data/tecator.csv")
+library(glmnet)
+library(caret)
+
+# Import data and create test/train split (50/50)
+tecator <- read.csv("tecator.csv", check.names = FALSE)
+
+# We remove the first and last two columns: 'Sample', 'Protein' and 'Moisture'
+tecator <- tecator[, c(-1, -103, -104)]
+
+n <- dim(tecator)[1]
+set.seed(12345)
+id <- sample(1:n, floor(n*0.5))
+
+train_unscaled <- tecator[id,]
+test_unscaled <- tecator[-id,]
+
+scaler <- preProcess(train_unscaled)
+train <- predict(scaler, train_unscaled)
+test <- predict(scaler, test_unscaled)
 ```
 
 ## 1. Linear regression
 
+```{r a1-linreg}
+# Train, predict, and calculate errors
+# for the linear model
+lrm_fit <- lm( Fat~.-1, data=train)
+
+train_pred <- predict(lrm_fit)
+train_mse <- mean( (train$Fat - train_pred)**2 )
+
+test_pred <- predict(lrm_fit, newdata=test)
+test_mse <- mean( (test$Fat - test_pred)**2 )
+
+cat("For the training data we get a MSE of", train_mse, "and for the test", test_mse, "\n")
+```
+
 ## 2. LASSO cost function
+
+```{r a1-lasso}
+# We have to separate the input, from the output (last column)
+lasso_model <- glmnet( as.matrix(train[,-101]),
+                        train[, 101],
+                        alpha=1,
+                        family="gaussian")
+
+# The X axis shows log(lambda), so positive values represent bigger lambda
+# and stronger regularization (less features)
+#plot(lasso_model, sign.lambda=1)
+
+lasso_matrix <- as.matrix(coef(lasso_model))
+
+# Count nonzero coefficients (without intercept)
+# and get lambdas with exactly 3 features
+lambda_features <- colSums(lasso_matrix[-1, ] != 0)
+lambda_values <- lasso_model$lambda[ which(lambda_features == 3) ]
+
+cat("\nIf we want only 3 features with the Lasso Regularization, lambda should be between", min(lambda_values), "and ", max(lambda_values), "\n")
+cat("This corresponds to log(lambda) being in between", log(min(lambda_values)), "and", log(max(lambda_values)), "\n")
+```
 
 ## 3. LASSO coefficients and the penalty factor
 
 ## 4. Ridge regression
 
+```{r a1-ridge}
+# Same as the Lasso, but with alpha = 0
+ridge_model <- glmnet( as.matrix(train[,-101]),
+                       train[, 101],
+                       alpha=0,
+                       family="gaussian")
+
+#plot(ridge_model, sign.lambda=1)
+
+ridge_matrix <- as.matrix(coef(ridge_model))
+
+ridge_features <- colSums(abs(ridge_matrix[-1, ]) >= 1e-2)
+ridge_lambda <- ridge_model$lambda[ which(ridge_features == 4) ]
+
+cat("\nIf we want only 4 \"significant\" features with the Ridge Regularization, lambda should be near", min(ridge_lambda), "\n")
+
+ridge_significant <- ridge_matrix[-1, which(ridge_model$lambda == ridge_lambda)]
+cat("For this lambda, the mean of the absolute values of the features is", mean(abs(ridge_significant)), "and maximum value of", max(abs(ridge_significant)),"\n")
+
+# Plot both figures
+par(mfrow = c(1, 2))
+plot(lasso_model, xvar = "lambda", sign.lambda = 1, main = "LASSO regression")
+plot(ridge_model, xvar = "lambda", sign.lambda = 1, main = "Ridge regression")
+```
+
 ## 5. Cross-validation for the optimal LASSO model
+
+```{r a1-linreg}
+lasso_cv <- cv.glmnet( as.matrix(train[,-101]),
+                        train[, 101],
+                        alpha=1,
+                        family="gaussian")
+
+cv_opt <- lasso_cv$lambda.min
+cv_opt_matrix <- coef(lasso_cv, cv_opt)
+cv_features <- sum(cv_opt_matrix[-1] != 0)
+
+cat("\nFor our cross-validation lasso model, the optimal lambda found was", cv_opt, "\n")
+cat("With", cv_features, "features\n")
+
+plot(lasso_cv, sign.lambda=1)
+
+# We use the optimal lambda to predict the values of the test
+test_pred <- predict(lasso_cv, newx = as.matrix(test[, -101]), s = "lambda.min")
+
+plot(test[, 101], as.numeric(test_pred),
+  xlab = "Observed", ylab = "Predicted",
+  main = "Observed vs. Predicted Fat \n CV-Lasso (test dataset)", pch = 19)
+
+abline(a = 0, b = 1, col = "red", lty = 2)
+```
 
 # Assignment 2. Decision trees and logistic regression for bank marketing
 
