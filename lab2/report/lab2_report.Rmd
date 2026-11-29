@@ -81,7 +81,7 @@ This is a very poor model as it only works for predicting the data we already ha
 
 When trying to optimize for the LASSO regression, the cost function to optimize is:
 
-$$\mathcal{L}(\beta)=\frac{1}{n}\displaystyle\sum_{i=1}^{n}\left(y_i-\beta_{0}-\displaystyle\sum_{j=1}^{n}\beta_{j}X_{ij}\right)^2+\lambda\displaystyle\sum_{j=1}^{n}|\beta_{j}|  $$
+$$\mathcal{L}(\beta)=\frac{1}{n}\displaystyle\sum_{i=1}^{n}\left(y_i-\beta_{0}-\displaystyle\sum_{j=1}^{n}\beta_{j}X_{ij}\right)^2+\lambda\displaystyle\sum_{j=1}^{n}|\beta_{j}|$$
 
 ```{r a1-lasso}
 # We have to separate the input, from the output (last column)
@@ -109,7 +109,7 @@ cat("This corresponds to log(lambda) being in between", log(min(lambda_values)),
 ## 3. Ridge regression
 
 In the figure we can see how the values of the regression coefficients change according to $log(\lambda)$. For negative values, we have that $\lambda$ is small, and the coefficients are penalized very little.
-We can see that for both LASSO and Ridge all the coefficients get their maximum value when $\lamda$ is small. As $\lambda$ increases, the coefficients' values decreases as well.
+We can see that for both LASSO and Ridge all the coefficients get their maximum value when $\lambda$ is small. As $\lambda$ increases, the coefficients' values decreases as well.
 In the case of LASSO, some coefficients are discarded, while for Ridge, they never do (all of the coefficients are non-zero). For LASSO we can see that depending on the value selected,
 the amount of non-zero features that we will have. For both graphs we expect the minimum $\lambda$ to represent the overfitted model, while its maximum an underfitted one.
 
@@ -758,7 +758,7 @@ To reduce the expected new data error, there are several proposed methods.
 1. Increasing the number of training observations (helps with the generalization)
 2. Choosing an appropiate model complexity. This is a tradeoff between the generalization error and the training error.
 3. Using cross-validation to select the optimal hyperparameters.
-4. Choose the correct model. Different methods, and different models can have unexpected results. 
+4. Choose the correct model. Different methods, and different models can have unexpected results. (Page 78+)
 
 ## What important aspect should be considered when selecting minibatches, according to the book?
 A mini-batch is a small part of the training data, usually 10, 100 or 1000 data 
