@@ -39,6 +39,11 @@ tecator <- read.csv("data/tecator.csv")
 
 # Assignment 2. Decision trees and logistic regression for bank marketing
 
+The data file `bank-full.csv` contains information about the phone marketing
+campaigns of a Portuguese bank, with the target variable `y` telling whether the
+client subscribed to a term deposit (`yes` or `no`). We first loaded the file as
+a data.frame `bank`.
+
 ```{r a2-data}
 # Fields are separated by ";", so read.csv2 is used.
 # stringsAsFactors = TRUE reads the categorical variables as factors
@@ -67,6 +72,17 @@ bank_valid <- bank[id_valid, ]
 id_test <- setdiff(id_tmp, id_valid)
 bank_test <- bank[id_test, ]
 ```
+
+We removed the variable `duration`, as it is only known after the call has
+ended. The data.frame `bank` was then split into the following data.frames
+randomly:
+
+- 40% `bank_train`: 18084 rows
+- 30% `bank_valid`: 13563 rows
+- 30% `bank_test`: 13564 rows
+
+For this, we used the code from Lecture 2a ("Hold-out in R") and we set a seed
+with `set.seed(12345)`.
 
 ## 2. Decision trees with different settings
 
@@ -122,6 +138,20 @@ knitr::kable(
 )
 ```
 
+We observe trees (a) and (b) have the same misclassification errors, $0.1048$
+on the train data and $0.1093$ on the validation data. As expected, tree (c) has
+the lowest train error at $0.0940$, but it also has the highest validation error
+at $0.1119$. We are choosing tree (b) as the best one, as it has the lowest
+validation error with the fewest leaves.
+
+With a smallest node size of $7000$, a node needs at least $7000$ observations
+to be split. This removes one split of tree (a), on `housing` in a node with
+$2414$ observations. Both of its leaves predicted `no`, and therefore the errors
+stay the same. On the other hand, with a minimum deviance of $0.0005$ instead of
+the default $0.01$, the tree keeps splitting even when a split only decreases
+the deviance slightly, so tree (c) grows to $122$ leaves. Its validation error
+is larger than with the smaller trees, which tells us it is overfitting.
+
 ## 3. Optimal tree depth
 
 ```{r a2-pruning}
@@ -170,6 +200,15 @@ legend(
 )
 ```
 
+The plot shows the train deviance keeps decreasing as the number of leaves
+increases. For the validation data, the deviance first decreases, is minimized
+at $22$ leaves and then slowly increases. In terms of the bias-variance
+tradeoff, trees with few leaves are too simple and have a high bias
+(underfitting). Trees with many leaves are more flexible, with a lower bias but
+a higher variance, as they also adapt to the noise in the train data
+(overfitting). Here, we observe that the optimal number of leaves is $22$, which
+balances both.
+
 ```{r a2-importance}
 # Gets the decrease in deviance of every split in the optimal tree (the
 # children of node k are nodes 2k and 2k + 1) and adds it up by variable
@@ -211,6 +250,15 @@ plot(tree_opt, type = "uniform")
 text(tree_opt, pretty = 0, cex = 0.55)
 ```
 
+The most important variable is `poutcome` (outcome of the previous campaign) at
+$40\%$ of the total decrease in deviance, followed by `month` at $27\%$, and
+`contact` at $10\%$. From the tree structure, we can see the first split
+separates the clients whose previous campaign was a success, of whom $64\%$
+subscribed, from the rest, of whom only $10\%$ did. Only $3$ of the $22$ leaves
+predict `yes`, two of them for clients with a successful previous campaign.
+Every other leaf predicts `no`, even for the remaining clients contacted in
+March, September, October or December, of whom $38\%$ subscribed.
+
 ## 4. Test performance of the optimal tree
 
 ```{r a2-test}
@@ -247,6 +295,15 @@ knitr::kable(
   caption = "Performance of the optimal tree on the test data."
 )
 ```
+
+The test accuracy is equal to $0.8910$, which looks good, but $88.3\%$ of the
+test clients did not subscribe, so always predicting `no` would give almost the
+same accuracy. Looking at the confusion matrix, the tree only correctly
+classifies $214$ of the $1585$ clients that subscribed (recall $0.1350$), which
+gives an F1 score of $0.2246$. This tells us the model does not do a good job at
+predicting the clients that subscribe. As the data is imbalanced, the F1 score
+should be preferred here, since it combines the precision and recall of the
+`yes` class, while the accuracy is dominated by the `no` class.
 
 ## 5. Classification with a loss matrix
 
@@ -289,6 +346,16 @@ knitr::kable(
   caption = "Performance of the optimal tree on the test data."
 )
 ```
+
+The loss matrix makes misclassifying a client that subscribed as `no` $5$ times
+worse than the opposite error. The tree now predicts `yes` when
+$5\,p(\text{yes} \mid x) > p(\text{no} \mid x)$, that is, when
+$p(\text{yes} \mid x) > 1/6$ instead of $0.5$. Many more clients are classified
+as `yes`: the true positives go up from $214$ to $814$, but the false positives
+go up as well from $107$ to $949$. The recall increases from $0.1350$ to
+$0.5136$ and the precision decreases from $0.6667$ to $0.4617$. The accuracy
+drops slightly to $0.8732$, but the F1 score is more than twice as high at
+$0.4863$.
 
 ## 6. ROC curves for the optimal tree and logistic regression
 
@@ -336,13 +403,29 @@ legend(
 )
 ```
 
+We can observe both ROC curves are well above the diagonal, so both models are
+considerably better than guessing at random. The two curves are very close to
+each other: the tree's curve is slightly above for most FPR values, while the
+logistic regression is slightly better at the lowest ones (highest thresholds).
+The tree's curve also has fewer distinct points, as it can only predict $22$
+different probabilities, one per leaf. In conclusion, neither model is clearly
+better than the other.
+
+A precision-recall curve may suit this problem better because the data is
+imbalanced. The FPR is divided by the large number of clients that did not
+subscribe ($11979$), so it stays small even with many false positives: an FPR
+of $0.1$ already means about $1200$ false positives, almost as many as the
+$1585$ clients that subscribed. The precision shows how many of the clients
+classified as `yes` really subscribed. Thus, it is more informative for this
+problem.
+
 # Assignment 3. Principal components and implicit regularization
 
 ```{r a3-data}
 communities <- read.csv("data/communities.csv", header = TRUE)
 ```
-communities.csv is a dataset containing 1994 entries for 101 variable. The main studied variable 
-is studied is ViolentCrimesPerPop which represents the total number of violent crimes
+communities.csv is a dataset containing 1994 entries for 101 variables. The main studied variable 
+is ViolentCrimesPerPop which represents the total number of violent crimes
 per 100K population.
 
 ## 1. PCA with eigen()
@@ -370,8 +453,8 @@ trova_valori()
 auto$values[1]/sum(auto$values)
 auto$values[2]/sum(auto$values)
 ```
-We start by scaling the data and implementing PCA using the eigen() function. We can find that we need the first 35 principal components to have a fraction of the variance greater or equal to 95%. 
-In particular the first and second principal components explain respectivey 25.0% and 16.9% of the variance
+We start by scaling the data and implementing PCA using the eigen() function. We can find that we need the first 35 principal components to have a fraction of the variance greater than or equal to 95%. 
+In particular the first and second principal components explain respectively 25.0% and 16.9% of the variance.
 
 ## 2. PCA with princomp()
 ```{r a3-PCA, include=FALSE}
@@ -382,9 +465,9 @@ U <- cPrinc$loadings
 sprintf("%2.3f",lambda/sum(lambda)*100)
 ```
 Now we will do the principal component analysis using the princomp() function.
-The following graph is the traceplot of the first PC
+The following graph is the trace plot of the first PC.
 
-```{r a3-TracePlotPC1, echo=FALSE}
+```{r a3-TracePlotPC1, echo=FALSE, fig.cap="Trace plot of the loadings of the 100 features on the first principal component (PC1)."}
 #PCA analysis
 plot(U[,1], main = "Traceplot, PC1", xlab = "variable index", ylab = "coefficient")
 ```
@@ -397,11 +480,11 @@ index5Pc1 <- order(abs(U[,1]), decreasing = TRUE )[1:5]
 colnames(X[,index5Pc1])
 ```
 
-Which are respectively: median family income, median household income; percentage of kids in family housing
+Which are respectively: median family income; median household income; percentage of kids in family housing
 with two parents; percentage of households with investment / rent income in 1989; percentage of people under the poverty level.
-Four of those five features are a measure of the overall richness and we expect them to be related to the feature total number of violent crimes per 100K popuation. In the following graph we can see the relationship.
+Four of those five features are a measure of the overall richness and we expect them to be related to the feature total number of violent crimes per 100K population. In the following graph we can see the relationship.
 
-```{r a3-PCplot, echo=FALSE}
+```{r a3-PCplot, echo=FALSE, fig.cap="PC scores of the observations in the (PC1, PC2) coordinates, coloured by ViolentCrimesPerPop."}
 #Plot of the PC scores in the
 #coordinates (PC1, PC2) in which the color of the points is given by
 #ViolentCrimesPerPop
@@ -413,7 +496,7 @@ ggplot2::ggplot(dataPlot32, ggplot2::aes(PC1,PC2, color=z))+
 
 ```
 
-The graph displays the observations projected onto the first two principal components, with points coloured according to the ViolentCrimesPerPop variable. It is clearly visible a positive correlation between the the target variable and the first principal component: as the value of the latter increases the colour become brighter.
+The graph displays the observations projected onto the first two principal components, with points coloured according to the ViolentCrimesPerPop variable. It is clearly visible a positive correlation between the target variable and the first principal component: as the value of the latter increases the colour becomes brighter.
 We cannot say the same for the second principal component, as no clear relationship pattern can be identified.
 
 ## 3. Linear regression
@@ -433,7 +516,7 @@ test3S <- predict(scaler, test3)
 modellolm <- lm (ViolentCrimesPerPop~. -1, data = train3S)
 ```
 
-We will now split the data in the training dataset and the test one, then we scale and estimate a linear regression model in which ViolentCrimesPerPop is the dependent variable and the other 100 features are the covariates. The following results are the train and test mean squared error:
+We will now split the data into the training dataset and the test one, then we scale and estimate a linear regression model in which ViolentCrimesPerPop is the dependent variable and the other 100 features are the covariates. The following results are the train and test mean squared errors:
 
 ```{r a3-MSE, echo=FALSE}
 #Divide and scale the data
@@ -448,16 +531,16 @@ fit_train_values <- XtrainS %*% beta_hat
 fit_test_values <- XtestS %*% beta_hat
 trainMSE <- 1/length(fit_train_values) * sum((ytrainS-fit_train_values)^2)
 testMSE <- 1/length(fit_test_values) * sum((ytestS-fit_test_values)^2)
-cat("the train MSE is:",trainMSE)
-cat("the test MSE is:",testMSE)
+cat("The train MSE is:", trainMSE, "\n")
+cat("The test MSE is:", testMSE, "\n")
 ```
 
-The train error is smaller than the test one, as expected; the difference, while not huge, is significant, this suggests that the model could be suffering from overfitting or that the model is not able to explain part of the variability. 
+The train error is smaller than the test one, as expected; the difference, while not huge, is significant; this suggests that the model could be suffering from overfitting or that the model is not able to explain part of the variability. 
 
 ## 4. Optimization with BFGS and early stopping
 
-We will now Implement a function that depends on parameter vector $\theta$ and represents the
-cost function for linear regression without intercept on the training data set. This function is the squared error function:$(X\theta-y)^\top (X\theta-y)$, with theta the parameters we want to optimize.
+We will now implement a function that depends on parameter vector $\theta$ and represents the
+cost function for linear regression without intercept on the training data set. This function is the squared error function: $(X\theta-y)^\top (X\theta-y)$, with $\theta$ the parameters we want to optimize.
 
 ```{r a3-costFun, include=FALSE}
 #Squared error function. The function also updates the vectors containing the train and test MSE each time it #is called, with the new MSE obtained By the new theta
@@ -484,9 +567,9 @@ CostFun <- function(theta){
 }
 ```
 
-Using the optim function with the BFGS method we find the optimum theta. However we are interessed to the parameter optimized over the test error, not the train one, so we use the early stopping criterion to select the optimal theta. To use this method we store the values of the train and test MSE, every time optim() estimates a new theta (so not for every BFGS iteration, as for every iteration theta is estimated multiple times) and we select the theta with the least MSE. The following graph shows the logarithm of the values of the train and test MSE over the successive estimations, staring from the 1001th estimation.
+Using the optim function with the BFGS method we find the optimum theta. However, we are interested in the parameter optimized over the test error, not the train one, so we use the early stopping criterion to select the optimal theta. To use this method we store the values of the train and test MSE, every time optim() estimates a new theta (so not for every BFGS iteration, as for every iteration theta is estimated multiple times) and we select the theta with the least MSE. The following graph shows the logarithm of the values of the train and test MSE over the successive estimations, starting from the 1000th estimation.
 
-```{r a3-PlotIterations, echo=FALSE}
+```{r a3-PlotIterations, echo=FALSE, fig.cap="Training and test MSE (log10 scale) of the successive BFGS estimations of $\\theta$, from the 1000th on. The dashed line marks the lowest test MSE (early stopping)."}
 #We set the initial values of the parameter to zero
 theta0 <- rep(0, ncol(XtrainS))
 
@@ -527,15 +610,15 @@ legend(
 )
 ```
 
-It's visible from the graph that both the test and the train MSE decrease over time even if the the test error is always superior to the train one, as expected. The best theta according to the early stopping criterion is found near the optimum of the function:
+It's visible from the graph that both the test and the train MSE decrease over time even if the test error is always superior to the train one, as expected. The best theta according to the early stopping criterion is found near the optimum of the function:
 
 ```{r a3-Theta_optimized, echo=FALSE}
-cat("The optimum theta is foun at iteration numeber",bestIter)
-cat("Its train MSE is", trainErrorVector[bestIter])
-cat("Its test MSE is", testErrorVector[bestIter])
+cat("The optimum theta is found at iteration number:", bestIter, "\n")
+cat("Its train MSE is:", trainErrorVector[bestIter], "\n")
+cat("Its test MSE is:", testErrorVector[bestIter], "\n")
 ```
 
-As we can se the mean squared errors are almost the same of what we got at point three. This is expected because we are optimizing the same function, here numerically, at point three in closed form. The slight difference is caused by the early stopping, here we are looking for the least test error, not the train. A a result the stopped train MSE is a bit higher the the one estimated at point three, and the opposite can be said about test error. As a result we think that the problem is not overfitting but the inability of this linear model to explain the predicted variable.  
+As we can see, the mean squared errors are almost the same as what we got at point three. This is expected because we are optimizing the same function, here numerically, at point three in closed form. The slight difference is caused by the early stopping, here we are looking for the least test error, not the train. As a result, the stopped train MSE is a bit higher than the one estimated at point three, and the opposite can be said about test error. As a result we think that the problem is not overfitting but the inability of this linear model to explain the predicted variable.  
 
 # Assignment 4. Theory
 
@@ -544,7 +627,8 @@ As we can se the mean squared errors are almost the same of what we got at point
 ## What important aspect should be considered when selecting minibatches, according to the book?
 
 ## Provide an example of modifications in a loss function and in data that can be done to take into account the data imbalance, according to the book
-When dealing with data imbalance in binary classification problems the book suggests to modify the misclassification loss function in $L(y,\hat y) = \begin{cases} 0, & if\ y = \hat y \\  1, & if\ y \neq \hat y \ and \ y=-1   \\ C, & if\ y \neq \hat y \ and \ y=1   \end{cases}$ or else to duplicate all positive training data $C$ times in the training data. This where C is the times the cost of not predicting y =1 correctly is higher than not predicting y = -1. These methods can be find at pages 105 and 106 of the book.
+When dealing with data imbalance in binary classification problems the book suggests to modify the misclassification loss function into $L(y,\hat y) = \begin{cases} 0, & if\ y = \hat y \\  1, & if\ y \neq \hat y \ and \ y=-1   \\ C, & if\ y \neq \hat y \ and \ y=1   \end{cases}$ or else to duplicate all positive training data $C$ times in the training data. Here, $C$ is how many times higher the cost of not predicting $y = 1$ correctly is than that of not predicting $y = -1$ correctly. These methods can be found on pages 105 and 106 of the book.
+
 # Appendix: Code
 
 ```{r appendix, results="asis"}
