@@ -9,6 +9,8 @@ header-includes:
   - \usepackage{float}
   - \floatplacement{figure}{H}
   - \floatplacement{table}{H}
+  # Rules (top, middle, bottom) for the LaTeX tables made with kable()
+  - \usepackage{booktabs}
 ---
 
 ```{r setup, include=FALSE}
@@ -28,7 +30,7 @@ library(glmnet)
 library(caret)
 
 # Import data and create test/train split (50/50)
-tecator <- read.csv("tecator.csv", check.names = FALSE)
+tecator <- read.csv("data/tecator.csv", check.names = FALSE)
 
 # We remove the first and last two columns: 'Sample', 'Protein' and 'Moisture'
 tecator <- tecator[, c(-1, -103, -104)]
@@ -81,7 +83,8 @@ lasso_matrix <- as.matrix(coef(lasso_model))
 lambda_features <- colSums(lasso_matrix[-1, ] != 0)
 lambda_values <- lasso_model$lambda[ which(lambda_features == 3) ]
 
-cat("\nIf we want only 3 features with the Lasso Regularization, lambda should be between", min(lambda_values), "and ", max(lambda_values), "\n")
+cat("If we want only 3 features with the Lasso Regularization, lambda should be",
+    "\nbetween", min(lambda_values), "and", max(lambda_values), "\n")
 cat("This corresponds to log(lambda) being in between", log(min(lambda_values)), "and", log(max(lambda_values)), "\n")
 ```
 
@@ -89,7 +92,7 @@ cat("This corresponds to log(lambda) being in between", log(min(lambda_values)),
 
 ## 4. Ridge regression
 
-```{r a1-ridge}
+```{r a1-ridge, fig.cap="Coefficients of the LASSO (left) and ridge (right) regressions against $\\log(\\lambda)$. The top axis shows the number of non-zero coefficients."}
 # Same as the Lasso, but with alpha = 0
 ridge_model <- glmnet( as.matrix(train[,-101]),
                        train[, 101],
@@ -103,20 +106,26 @@ ridge_matrix <- as.matrix(coef(ridge_model))
 ridge_features <- colSums(abs(ridge_matrix[-1, ]) >= 1e-2)
 ridge_lambda <- ridge_model$lambda[ which(ridge_features == 4) ]
 
-cat("\nIf we want only 4 \"significant\" features with the Ridge Regularization, lambda should be near", min(ridge_lambda), "\n")
+cat("If we want only 4 \"significant\" features with the Ridge Regularization,",
+    "\nlambda should be near", min(ridge_lambda), "\n")
 
 ridge_significant <- ridge_matrix[-1, which(ridge_model$lambda == ridge_lambda)]
-cat("For this lambda, the mean of the absolute values of the features is", mean(abs(ridge_significant)), "and maximum value of", max(abs(ridge_significant)),"\n")
+cat("For this lambda, the mean of the absolute values of the features is",
+    mean(abs(ridge_significant)), "\nand maximum value of",
+    max(abs(ridge_significant)), "\n")
 
-# Plot both figures
-par(mfrow = c(1, 2))
+# Plot both figures (the larger top margin keeps the titles from overlapping
+# the numbers on the top axis)
+par(mfrow = c(1, 2), mar = c(5.1, 4.1, 6.1, 2.1))
 plot(lasso_model, xvar = "lambda", sign.lambda = 1, main = "LASSO regression")
 plot(ridge_model, xvar = "lambda", sign.lambda = 1, main = "Ridge regression")
 ```
 
 ## 5. Cross-validation for the optimal LASSO model
 
-```{r a1-linreg}
+```{r a1-cv, out.width="100%", fig.cap=c("Cross-validation MSE of the LASSO model against $\\log(\\lambda)$, with error bars of one standard error. The dotted lines mark the optimal $\\lambda$ and the largest $\\lambda$ within one standard error of it.", "Predicted against observed Fat for the test data, using the LASSO model with the optimal $\\lambda$. The red dashed line marks perfect predictions.")}
+# cv.glmnet() splits the data into folds at random, so the seed is set first
+set.seed(12345)
 lasso_cv <- cv.glmnet( as.matrix(train[,-101]),
                         train[, 101],
                         alpha=1,
@@ -126,7 +135,7 @@ cv_opt <- lasso_cv$lambda.min
 cv_opt_matrix <- coef(lasso_cv, cv_opt)
 cv_features <- sum(cv_opt_matrix[-1] != 0)
 
-cat("\nFor our cross-validation lasso model, the optimal lambda found was", cv_opt, "\n")
+cat("For our cross-validation lasso model, the optimal lambda found was", cv_opt, "\n")
 cat("With", cv_features, "features\n")
 
 plot(lasso_cv, sign.lambda=1)
@@ -143,26 +152,23 @@ abline(a = 0, b = 1, col = "red", lty = 2)
 
 # Assignment 2. Decision trees and logistic regression for bank marketing
 
-The data file `bank-full.csv` contains information about the phone marketing
+The data `bank-full.csv` contains information about the phone marketing
 campaigns of a Portuguese bank, with the target variable `y` telling whether the
-client subscribed to a term deposit (`yes` or `no`). We first loaded the file as
-a data.frame `bank`.
+client opened a term deposit account (`yes` or `no`). We take `yes` as the
+positive class. We loaded the file as a data.frame `bank`.
 
 ```{r a2-data}
-# Fields are separated by ";", so read.csv2 is used.
-# stringsAsFactors = TRUE reads the categorical variables as factors
+# Loads CSV file
 bank <- read.csv2("data/bank-full.csv", stringsAsFactors = TRUE)
 ```
 
 ## 1. Data preparation and partitioning
 
 ```{r a2-split}
-# Removes duration: it is only known after the call has ended, so it cannot be
-# used in a realistic predictive model
+# Removes duration as it is known after the call ends
 bank <- bank[, names(bank) != "duration"]
 
 # Partitions the data 40/30/30 into training, validation and test sets
-# (partitioning code from Lecture 2a)
 n <- dim(bank)[1]
 set.seed(12345)
 id_train <- sample(1:n, floor(n * 0.4))
@@ -193,9 +199,7 @@ with `set.seed(12345)`.
 ```{r a2-trees}
 library(tree)
 
-# Fits three trees to the training data, changing one default setting at a
-# time: (a) default settings, (b) smallest allowed node size of 7000 and
-# (c) minimum deviance of 0.0005
+# Fits 3 trees to the training data, changing one default setting at a time
 tree_a <- tree(y ~ ., data = bank_train)
 tree_b <- tree(
   y ~ ., data = bank_train,
@@ -218,8 +222,7 @@ n_leaves <- function(fit) {
   sum(fit$frame$var == "<leaf>")
 }
 
-# Shows the number of leaves and the training and validation misclassification
-# rates of each tree
+# Shows each tree's leaves and train/valid misclassification rates
 trees <- list(
   "(a) Default settings" = tree_a,
   "(b) Smallest node size 7000" = tree_b,
@@ -238,30 +241,29 @@ knitr::kable(
     })
   ),
   digits = c(0, 4, 4),
+  # LaTeX tables (format = "latex") are never split across two pages
+  format = "latex", booktabs = TRUE,
   caption = "Number of leaves and misclassification rates of the three trees."
 )
 ```
 
 We observe trees (a) and (b) have the same misclassification errors, $0.1048$
-on the train data and $0.1093$ on the validation data. As expected, tree (c) has
+on the train data and $0.1093$ on the validation data. Tree (c) has
 the lowest train error at $0.0940$, but it also has the highest validation error
 at $0.1119$. We are choosing tree (b) as the best one, as it has the lowest
 validation error with the fewest leaves.
 
-With a smallest node size of $7000$, a node needs at least $7000$ observations
-to be split. This removes one split of tree (a), on `housing` in a node with
-$2414$ observations. Both of its leaves predicted `no`, and therefore the errors
-stay the same. On the other hand, with a minimum deviance of $0.0005$ instead of
-the default $0.01$, the tree keeps splitting even when a split only decreases
-the deviance slightly, so tree (c) grows to $122$ leaves. Its validation error
-is larger than with the smaller trees, which tells us it is overfitting.
+A smallest node size of $7000$ prevents tree (b) from splitting by `housing`
+like tree (a), as that node only has $2414$ observations. Both resulting leaves
+predict `no` so the errors do not change. With a minimum deviance of $0.0005$
+instead of the default $0.01$, tree (c) keeps splitting even when a split only
+decreases the deviance slightly, and grows to $122$ leaves. It has a higher
+validation error than the smaller trees, showing that it overfits.
 
 ## 3. Optimal tree depth
 
 ```{r a2-pruning}
-# Prunes tree (c) to 2-50 leaves and gets the deviance of each pruned tree on
-# the training and validation data. The deviances are divided by the number of
-# observations so that both sets are on the same scale
+# Prunes tree (c) to 2-50 leaves
 pruning <- t(sapply(2:50, function(k) {
   pruned <- prune.tree(tree_c, best = k)
   pred_valid <- predict(pruned, newdata = bank_valid, type = "tree")
@@ -272,8 +274,7 @@ pruning <- t(sapply(2:50, function(k) {
   )
 }))
 
-# When no subtree has exactly k leaves, prune.tree() returns the next larger
-# one, so only the sizes that exist in the pruning sequence are kept
+# Keeps exact sizes only; prune.tree() can return more leaves than k
 pruning <- as.data.frame(pruning[pruning[, "leaves"] == 2:50, ])
 
 # Optimal number of leaves: the one with the lowest validation deviance
@@ -305,17 +306,13 @@ legend(
 ```
 
 The plot shows the train deviance keeps decreasing as the number of leaves
-increases. For the validation data, the deviance first decreases, is minimized
-at $22$ leaves and then slowly increases. In terms of the bias-variance
-tradeoff, trees with few leaves are too simple and have a high bias
-(underfitting). Trees with many leaves are more flexible, with a lower bias but
-a higher variance, as they also adapt to the noise in the train data
-(overfitting). Here, we observe that the optimal number of leaves is $22$, which
-balances both.
+increases, while the validation deviance is minimized at the optimal number of
+$22$ leaves. Trees with few leaves are too simple and have high bias
+(underfitting). Trees with many leaves are more flexible, with higher variance
+(overfitting).
 
 ```{r a2-importance}
-# Gets the decrease in deviance of every split in the optimal tree (the
-# children of node k are nodes 2k and 2k + 1) and adds it up by variable
+# Sums each split's deviance decrease by variable
 frame <- tree_opt$frame
 nodes <- as.numeric(rownames(frame))
 splits <- which(frame$var != "<leaf>")
@@ -326,8 +323,7 @@ dev_children <- sapply(nodes[splits], function(k) {
 decrease <- frame$dev[splits] - dev_children
 importance <- sort(tapply(decrease, split_vars, sum), decreasing = TRUE)
 
-# Shows the number of splits, the total decrease in deviance per variable and
-# its share of the total
+# Shows the splits, deviance decrease and share of the total per variable
 knitr::kable(
   data.frame(
     Splits = as.vector(table(split_vars)[names(importance)]),
@@ -336,6 +332,7 @@ knitr::kable(
     row.names = names(importance)
   ),
   digits = c(0, 1, 3),
+  format = "latex", booktabs = TRUE, linesep = "",
   caption = paste(
     "Number of splits and total decrease in training deviance per variable",
     "in the optimal tree."
@@ -344,11 +341,7 @@ knitr::kable(
 ```
 
 ```{r a2-tree-plot, fig.width=10, fig.height=7, fig.cap="Structure of the optimal tree. Each leaf shows its predicted class."}
-# Plots the optimal tree with the split conditions and predicted classes.
-# type = "uniform" gives every level the same height (by default, branch
-# lengths are proportional to the decrease in deviance, which squeezes the
-# deeper splits together). xpd = NA lets long labels go past the plot edges,
-# and the wider right margin leaves room for the long job label
+# Plots the optimal tree
 par(xpd = NA, mar = c(1, 1, 1, 4))
 plot(tree_opt, type = "uniform")
 text(tree_opt, pretty = 0, cex = 0.55)
@@ -358,16 +351,16 @@ The most important variable is `poutcome` (outcome of the previous campaign) at
 $40\%$ of the total decrease in deviance, followed by `month` at $27\%$, and
 `contact` at $10\%$. From the tree structure, we can see the first split
 separates the clients whose previous campaign was a success, of whom $64\%$
-subscribed, from the rest, of whom only $10\%$ did. Only $3$ of the $22$ leaves
-predict `yes`, two of them for clients with a successful previous campaign.
-Every other leaf predicts `no`, even for the remaining clients contacted in
-March, September, October or December, of whom $38\%$ subscribed.
+opened an account, from the rest, of whom only $10\%$ did. Only $3$ of the $22$
+leaves predict `yes`, two of them for clients with a successful previous
+campaign. Every other leaf predicts `no`, even for the remaining clients
+contacted in March, September, October or December, of whom $38\%$ opened an
+account.
 
 ## 4. Test performance of the optimal tree
 
 ```{r a2-test}
-# Defines get_metrics function to calculate the accuracy, precision, recall and
-# F1 score from a confusion matrix, with "yes" as the positive class
+# Defines get_metrics for accuracy, precision, recall and F1 ("yes" = positive)
 get_metrics <- function(cm) {
   tp <- cm["yes", "yes"]
   fp <- cm["no", "yes"]
@@ -388,6 +381,7 @@ cm_opt <- table(True = bank_test$y, Predicted = pred_opt)
 
 knitr::kable(
   cm_opt,
+  format = "latex", booktabs = TRUE, label = "a2-test-cm",
   caption = paste(
     "Confusion matrix of the optimal tree on the test data.",
     "Rows are the true classes, columns the predicted classes."
@@ -396,18 +390,19 @@ knitr::kable(
 knitr::kable(
   t(get_metrics(cm_opt)),
   digits = 4, format.args = list(nsmall = 4),
+  format = "latex", booktabs = TRUE, label = "a2-test-metrics",
   caption = "Performance of the optimal tree on the test data."
 )
 ```
 
-The test accuracy is equal to $0.8910$, which looks good, but $88.3\%$ of the
-test clients did not subscribe, so always predicting `no` would give almost the
-same accuracy. Looking at the confusion matrix, the tree only correctly
-classifies $214$ of the $1585$ clients that subscribed (recall $0.1350$), which
-gives an F1 score of $0.2246$. This tells us the model does not do a good job at
-predicting the clients that subscribe. As the data is imbalanced, the F1 score
-should be preferred here, since it combines the precision and recall of the
-`yes` class, while the accuracy is dominated by the `no` class.
+The test accuracy is equal to $0.8910$, but $88.3\%$ of the test clients did not
+open an account, so always predicting `no` would give almost the same accuracy.
+Looking at the confusion matrix, the tree only correctly classifies $214$ of the
+$1585$ clients that opened an account (recall $0.1350$), which gives an F1 score
+of $0.2246$. This tells us the model does not do a good job at predicting the
+clients that open an account. The F1 score should be more relevant for an
+imbalanced problem like this, as it combines the precision and recall of the
+positive class.
 
 ## 5. Classification with a loss matrix
 
@@ -423,9 +418,7 @@ loss <- matrix(
 # Predicted class probabilities of the optimal tree (columns "no" and "yes")
 probs_opt <- predict(tree_opt, newdata = bank_test)
 
-# Classifies each observation as the class with the lowest expected loss:
-# predicting "yes" has expected loss loss["no", "yes"] * p(no), and
-# predicting "no" has expected loss loss["yes", "no"] * p(yes)
+# Classifies each observation as the class with the lowest expected loss
 loss_yes <- loss["no", "yes"] * probs_opt[, "no"]
 loss_no <- loss["yes", "no"] * probs_opt[, "yes"]
 pred_loss <- factor(ifelse(loss_yes < loss_no, "yes", "no"),
@@ -434,6 +427,7 @@ cm_loss <- table(True = bank_test$y, Predicted = pred_loss)
 
 knitr::kable(
   cm_loss,
+  format = "latex", booktabs = TRUE, label = "a2-loss-cm",
   caption = paste(
     "Confusion matrix of the optimal tree with the loss matrix on the test",
     "data. Rows are the true classes, columns the predicted classes."
@@ -447,12 +441,13 @@ knitr::kable(
     "With loss matrix" = get_metrics(cm_loss)
   ),
   digits = 4, format.args = list(nsmall = 4),
+  format = "latex", booktabs = TRUE, label = "a2-loss-metrics",
   caption = "Performance of the optimal tree on the test data."
 )
 ```
 
-The loss matrix makes misclassifying a client that subscribed as `no` $5$ times
-worse than the opposite error. The tree now predicts `yes` when
+The loss matrix makes misclassifying a positive (a false negative) $5$ times
+worse than the opposite error (a false positive). The tree predicts `yes` when
 $5\,p(\text{yes} \mid x) > p(\text{no} \mid x)$, that is, when
 $p(\text{yes} \mid x) > 1/6$ instead of $0.5$. Many more clients are classified
 as `yes`: the true positives go up from $214$ to $814$, but the false positives
@@ -471,8 +466,7 @@ logreg <- glm(y ~ ., data = bank_train, family = "binomial")
 p_tree <- predict(tree_opt, newdata = bank_test)[, "yes"]
 p_logreg <- predict(logreg, newdata = bank_test, type = "response")
 
-# Defines get_roc function to calculate the TPR and FPR for each threshold,
-# classifying an observation as "yes" when p(yes | x) > threshold
+# Defines get_roc: TPR and FPR when predicting "yes" if p(yes | x) > threshold
 get_roc <- function(p_yes, true, thresholds) {
   t(sapply(thresholds, function(threshold) {
     pred_yes <- p_yes > threshold
@@ -489,7 +483,7 @@ roc_logreg <- get_roc(p_logreg, bank_test$y, thresholds)
 ```
 
 ```{r a2-roc-plot, fig.width=5, fig.height=5, fig.cap="ROC curves of the optimal tree and the logistic regression model on the test data, for thresholds $\\pi = 0.05, 0.10, \\ldots, 0.95$."}
-# Plots the ROC curves (TPR against FPR) of both models
+# Plots the ROC curves of both models
 plot(
   roc_tree[, "FPR"], roc_tree[, "TPR"],
   type = "b", pch = 20, col = "blue", xlim = c(0, 1), ylim = c(0, 1),
@@ -507,7 +501,7 @@ legend(
 )
 ```
 
-We can observe both ROC curves are well above the diagonal, so both models are
+We can see that both ROC curves are well above the diagonal, so both models are
 considerably better than guessing at random. The two curves are very close to
 each other: the tree's curve is slightly above for most FPR values, while the
 logistic regression is slightly better at the lowest ones (highest thresholds).
@@ -515,13 +509,13 @@ The tree's curve also has fewer distinct points, as it can only predict $22$
 different probabilities, one per leaf. In conclusion, neither model is clearly
 better than the other.
 
-A precision-recall curve may suit this problem better because the data is
-imbalanced. The FPR is divided by the large number of clients that did not
-subscribe ($11979$), so it stays small even with many false positives: an FPR
-of $0.1$ already means about $1200$ false positives, almost as many as the
-$1585$ clients that subscribed. The precision shows how many of the clients
-classified as `yes` really subscribed. Thus, it is more informative for this
-problem.
+A precision-recall curve may work better for this imbalanced problem. The FPR is
+divided by the large number of clients that did not open an account ($11979$),
+so it stays small even with many false positives: an FPR of $0.1$ already means
+about $1200$ false positives, almost as many as the $1585$ clients that opened
+an account. The precision shows how many of the clients classified as positives
+really opened an account, so the precision-recall curve shows the problem more
+clearly.
 
 # Assignment 3. Principal components and implicit regularization
 
@@ -729,6 +723,15 @@ As we can see, the mean squared errors are almost the same as what we got at poi
 ## What are the practical approaches for reducing the expected new data error, according to the book?
 
 ## What important aspect should be considered when selecting minibatches, according to the book?
+A mini-batch is a small part of the training data, usually 10, 100 or 1000 data 
+points, that is used to estimate the gradient in stochastic gradient descent.
+The book says it is important that the mini-batches are balanced and represent
+the whole dataset well. For example, if the data is sorted by class, a
+mini-batch taken from the start would only contain one class, so it would give a
+bad estimate of the gradient for all the data. That is why the mini-batches
+should be picked at random: we shuffle the training data, split it into
+mini-batches, and shuffle it again after every epoch, that is, after every full
+pass through the data (pp. 128-129).
 
 ## Provide an example of modifications in a loss function and in data that can be done to take into account the data imbalance, according to the book
 When dealing with data imbalance in binary classification problems the book suggests to modify the misclassification loss function into $L(y,\hat y) = \begin{cases} 0, & if\ y = \hat y \\  1, & if\ y \neq \hat y \ and \ y=-1   \\ C, & if\ y \neq \hat y \ and \ y=1   \end{cases}$ or else to duplicate all positive training data $C$ times in the training data. Here, $C$ is how many times higher the cost of not predicting $y = 1$ correctly is than that of not predicting $y = -1$ correctly. These methods can be found on pages 105 and 106 of the book.
