@@ -1,0 +1,249 @@
+---
+title: "Computer Lab 3 Block 1"
+subtitle: "732A99 Machine Learning"
+author: "Giulio Collazuol (giuco986), Valentín Rapetti (marra415), Sebastián Soriano Pérez (sebso409)"
+date: "`r Sys.Date()`"
+output: pdf_document
+header-includes:
+  # Keeps figures and tables where they are in the text instead of floating
+  - \usepackage{float}
+  - \floatplacement{figure}{H}
+  - \floatplacement{table}{H}
+  # Rules (top, middle, bottom) for the LaTeX tables made with kable()
+  - \usepackage{booktabs}
+---
+
+```{r setup, include=FALSE}
+# Code is hidden in the report body and printed in full in the Appendix
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+
+# Run chunks from the lab folder (lab3/, one level above report/), so paths
+# like "data/stations.csv" work when knitting. In an R terminal started at the
+# project root, run setwd("lab3") first
+knitr::opts_knit$set(root.dir = "..")
+```
+
+# Assignment 1. Theory
+
+## What is the kernel trick?
+
+## In the literature, it is common to see a formulation of SVMs that makes use of a hyperparameter $C$. What is the purpose of this hyperparameter?
+
+## In neural networks, what do we mean by mini-batch and epoch?
+
+# Assignment 2. Kernel methods
+
+```{r a2-data}
+# The station names have Swedish characters, so the file is read as latin1
+stations <- read.csv("data/stations.csv", fileEncoding = "latin1")
+temps <- read.csv("data/temps50k.csv")
+```
+
+## Kernel widths
+
+## Forecast with the sum of the kernels
+
+## Forecast with the product of the kernels
+
+## Comparison of the two forecasts
+
+# Assignment 3. Support vector machines
+
+```{r a3-data}
+# The spam dataset comes with the kernlab package
+library(kernlab)
+data(spam)
+```
+
+## 1. Filter returned to the user
+
+## 2. Estimate of the generalization error
+
+## 3. Implementation of the SVM decision function
+
+# Assignment 4. Neural networks
+
+## 1. Learning the sine function
+```{r a4-data-1}
+# Gets sample data
+set.seed(12345)
+X <- runif(500, 0, 10)
+data <- data.frame(
+  X = X,
+  y = sin(X)
+)
+```
+
+```{r a4-training-1}
+library(neuralnet)
+set.seed(12345)
+
+train <- data[1:25, ]
+test <- data[26:500, ]
+
+winit <- runif(31, -1, 1)
+nn <- neuralnet(y ~ X, data = train, hidden = 10, startweights = winit)
+pred_test <- predict(nn, test)
+```
+
+```{r a4-training-1-plots, fig.width=6, fig.height=4, fig.cap="Training data (black), test data (blue) and predictions of the neural network on the test data (red)."}
+# Plots the training data (black), the test data (blue) and the predictions
+# of the NN on the test data (red)
+plot(train, cex = 2, xlab = "x", ylab = "sin(x)")
+points(test, col = "blue", cex = 1)
+points(test$X, pred_test, col = "red", cex = 1)
+legend(
+  "bottomleft",
+  legend = c("Training", "Test", "NN prediction (test)"),
+  col = c("black", "blue", "red"), pch = 1, pt.cex = c(2, 1, 1), bty = "n"
+)
+```
+
+## 2. Custom activation functions
+```{r a4-training-2}
+set.seed(12345)
+
+nn_linear <- neuralnet(
+  y ~ X, data = train, hidden = 10, startweights = winit, act.fct = \(x) x
+)
+nn_relu <- neuralnet(
+  y ~ X, data = train, hidden = 10, startweights = winit,
+  act.fct = \(x) ifelse(x > 0, x, 0)
+)
+nn_softplus <- neuralnet(
+  y ~ X, data = train, hidden = 10, startweights = winit,
+  act.fct = \(x) log(1 + exp(x))
+)
+
+pred_test_linear <- predict(nn_linear, test)
+pred_test_relu <- predict(nn_relu, test)
+pred_test_softplus <- predict(nn_softplus, test)
+```
+
+```{r a4-training-2-plots, fig.width=6, fig.height=4, fig.cap="Training data (black), test data (blue) and predictions on the test data of the neural networks with linear (orange), ReLU (purple) and softplus (dark green) activation functions."}
+# Plots the training data (black), the test data (blue) and the predictions
+# on the test data of the NNs with linear (orange), ReLU (purple) and
+# softplus (dark green) activation functions. The y axis goes past [-1, 1]
+# so that no prediction is cut off and the legend fits above the data
+plot(train, cex = 2, xlab = "x", ylab = "sin(x)", ylim = c(-1.1, 1.5))
+points(test, col = "blue", cex = 1)
+points(test$X, pred_test_linear, col = "orange", cex = 1)
+points(test$X, pred_test_relu, col = "purple", cex = 1)
+points(test$X, pred_test_softplus, col = "darkgreen", cex = 1)
+legend(
+  "top",
+  legend = c("Training", "Test", "Linear", "ReLU", "Softplus"),
+  col = c("black", "blue", "orange", "purple", "darkgreen"),
+  pch = 1, pt.cex = c(2, 1, 1, 1, 1), ncol = 5, bty = "n"
+)
+```
+
+## 3. Predictions on the interval [0, 50]
+```{r a4-training-3}
+# Gets sample data
+set.seed(12345)
+X <- runif(500, 0, 50)
+data_2 <- data.frame(
+  X = X,
+  y = sin(X)
+)
+
+pred_test_2 <- predict(nn, data_2)
+```
+
+```{r a4-training-3-plots, fig.width=6, fig.height=4, fig.cap="Training data (black), new data in [0, 50] (blue) and predictions of the neural network from step 1 on the new data (red)."}
+# Plots the training data (black), the new data in [0, 50] (blue) and the
+# predictions of the NN from step 1 on the new data (red). The axes cover
+# [0, 50] and all the predictions, which go far below -1
+plot(
+  train, cex = 2, xlab = "x", ylab = "sin(x)",
+  xlim = c(0, 50), ylim = range(-1, 1, pred_test_2)
+)
+points(data_2, col = "blue", cex = 1)
+points(data_2$X, pred_test_2, col = "red", cex = 1)
+legend(
+  "right",
+  legend = c("Training", "New data", "NN prediction (new data)"),
+  col = c("black", "blue", "red"), pch = 1, pt.cex = c(2, 1, 1), bty = "n"
+)
+```
+
+## 4. Convergence of the predictions
+```{r a4-plot-4}
+# Weights of the network from step 1
+w_hidden <- nn$weights[[1]][[1]]
+w_out <- nn$weights[[1]][[2]]
+
+# For large x, each sigmoid tends to 1 if its weight for X is positive and to
+# 0 if it is negative, so the output tends to the output bias plus the output
+# weights of the hidden units that switch on
+limit <- w_out[1, 1] + sum(w_out[-1, 1][w_hidden[2, ] > 0])
+```
+
+```{r a4-plot-4-table}
+# Shows the weights of each hidden unit and the limit of its sigmoid
+knitr::kable(
+  data.frame(
+    Unit = 1:10,
+    Bias = w_hidden[1, ],
+    `Weight of x` = w_hidden[2, ],
+    `Output weight` = w_out[-1, 1],
+    `Sigmoid as x grows` = as.integer(w_hidden[2, ] > 0),
+    check.names = FALSE
+  ),
+  digits = 3, booktabs = TRUE,
+  caption = paste0(
+    "Weights of the hidden units of the network from step 1. ",
+    "The output bias is ", round(w_out[1, 1], 3), "."
+  )
+)
+```
+
+
+## 5. Predicting x from sin(x)
+```{r a4-data-5}
+# Gets sample data
+set.seed(12345)
+y <- runif(500, 0, 10)
+data_3 <- data.frame(
+  y = y,
+  X = sin(y)
+)
+```
+
+```{r a4-training-5}
+set.seed(12345)
+
+train <- data_3
+
+winit <- runif(31, -1, 1)
+# With the default threshold (0.01) the training does not converge within
+# stepmax, so it is stopped earlier with threshold = 0.1
+nn <- neuralnet(
+  y ~ X, data = train, hidden = 10, startweights = winit, threshold = 0.1
+)
+pred_train <- predict(nn, train)
+```
+
+```{r a4-training-5-plots, fig.width=6, fig.height=4, fig.cap="Training data (black) and predictions of the neural network that predicts x from sin(x) on the training data (red)."}
+# Plots the training data (black) and the predictions of the NN on the
+# training data (red), with the input sin(x) on the horizontal axis
+plot(train$X, train$y, xlab = "sin(x)", ylab = "x")
+points(train$X, pred_train, col = "red")
+legend(
+  "bottomleft",
+  legend = c("Training", "NN prediction (training)"),
+  col = c("black", "red"), pch = 1, bty = "n"
+)
+```
+
+# Appendix: Code
+
+```{r appendix, results="asis"}
+# Prints the code of every chunk (except setup and this one) as its own block,
+# with the chunk label above it
+for (label in setdiff(knitr::all_labels(), c("setup", "appendix"))) {
+  code <- paste(knitr::knit_code$get(label), collapse = "\n")
+  cat("\n\n**", label, "**\n\n```r\n", code, "\n```\n", sep = "")
+}
+```
