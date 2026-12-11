@@ -35,6 +35,9 @@ Designing a suitable kernel is usually less tedious than choosing $\phi(x)$. (p.
 
 ## In the literature, it is common to see a formulation of SVMs that makes use of a hyperparameter $C$. What is the purpose of this hyperparameter?
 
+C is a regularization hyperparameter, in which $\vert\alpha_{i}\vert\leq C$ 
+(or $\vert\alpha_{i}\vert\leq C/n$, depending on the definition used) (p. 237, 239)
+
 ## In neural networks, what do we mean by mini-batch and epoch?
 
 Neural networks are trained with gradient descent, but with a lot of training
@@ -69,13 +72,119 @@ temps <- read.csv("data/temps50k.csv")
 # The spam dataset comes with the kernlab package
 library(kernlab)
 data(spam)
+
+set.seed(1234567890)
+foo <- sample(nrow(spam))
+spam <- spam[foo,]
+tr <- spam[1:3000, ]
+va <- spam[3001:3800, ]
+trva <- spam[1:3800, ]
+te <- spam[3801:4601, ] 
+
+by <- 0.3
+err_va <- NULL
+for(i in seq(by,5,by)){
+  filter <- ksvm(type~.,data=tr,kernel="rbfdot",kpar=list(sigma=0.05),C=i,scaled=FALSE)
+  mailtype <- predict(filter,va[,-58])
+  t <- table(mailtype,va[,58])
+  err_va <-c(err_va,(t[1,2]+t[2,1])/sum(t))
+}
+```
+In this assignment we will be working with the 'kernlab' package and its dataset 'spam'. 
+This is a 4600x58 dataset from spam and not-spam emails. We will be using SVM models to 
+classify them. We will split the data using a 65/17/17 (training, validation, test) split,
+and use the validation dataset to find the best hyperparameter C. The kernel used is the
+Radial Basis Function kernel (also called Gaussian) with parameter $\sigma$, which is defined as:
+$$K(\mathbf{x}, \mathbf{x'})=exp(-\sigma*\vert\vert\mathbf{x}-\mathbf{x'}\vert\vert^2)$$
+
+Throughout this assignment we will be using the code provided on 'Lab3Block1 2021 SVMs St.R'.
+
+## 1. Filters and generalization error
+
+When analizing how the different filters and errors are obtained we can create the
+following table: 
+
+\begin{center}
+\begin{tabular}{c|c|c}
+ Filter & Train dataset & Prediction dataset \\
+ filter0 & train & validation \\
+ \hline 
+ filter1 & train & test \\
+ filter2 & train + validation & test \\
+ filter3 & train + validation + test & test \\
+\end{tabular}
+\end{center}
+
+We can see that they differ in which datasets are used for training when creating
+the filters, and which datasets are used when evaluating their performance (errors).
+First, we see that both filter0 and filter3 have methodological mistakes. For filter0,
+the performance is evaluated using the validation dataset, instead of the test,
+meanwhile filter3 is trained using all of the available data, without excluding the 
+test. If we compare the two remaining filters we can see that they are similar, but
+filter2 is trained using both the train and validation dataset. In general, having
+more data used for training is preferred, so we select filter2 as the filter to give
+to the user.
+
+When estimating the generalization error, we will use the value of err2. This value
+comes from a properly trained model, and calculates the prediction on previously unseen
+data (test).
+
+```{r a3-f0}
+filter0 <- ksvm(type~.,data=tr,kernel="rbfdot",kpar=list(sigma=0.05),C=which.min(err_va)*by,scaled=FALSE)
+mailtype <- predict(filter0,va[,-58])
+t <- table(mailtype,va[,58])
+err0 <- (t[1,2]+t[2,1])/sum(t)
+# err0
 ```
 
-## 1. Filter returned to the user
+```{r a3-f1}
+filter1 <- ksvm(type~.,data=tr,kernel="rbfdot",kpar=list(sigma=0.05),C=which.min(err_va)*by,scaled=FALSE)
+mailtype <- predict(filter1,te[,-58])
+t <- table(mailtype,te[,58])
+err1 <- (t[1,2]+t[2,1])/sum(t)
+# err1
+```
 
-## 2. Estimate of the generalization error
+```{r a3-f2}
+filter2 <- ksvm(type~.,data=trva,kernel="rbfdot",kpar=list(sigma=0.05),C=which.min(err_va)*by,scaled=FALSE)
+mailtype <- predict(filter2,te[,-58])
+t <- table(mailtype,te[,58])
+err2 <- (t[1,2]+t[2,1])/sum(t)
+# err2
+cat("The generalization error err2 is:", err2, "\n")
+```
 
-## 3. Implementation of the SVM decision function
+```{r a3-f3}
+filter3 <- ksvm(type~.,data=spam,kernel="rbfdot",kpar=list(sigma=0.05),C=which.min(err_va)*by,scaled=FALSE)
+mailtype <- predict(filter3,te[,-58])
+t <- table(mailtype,te[,58])
+err3 <- (t[1,2]+t[2,1])/sum(t)
+# err3
+```
+
+## 2. Implementation of the SVM decision function
+
+When implementing the decision function, we will be calculating the values according
+to the RBF kernel and using a linear regression with the parameters from the filter.
+
+```{r a3-predict, eval=TRUE}
+sv<-alphaindex(filter3)[[1]]
+co<-coef(filter3)[[1]]
+inte<- - b(filter3)
+k<-NULL
+for(i in 1:10){ # We produce predictions for just the first 10 points in the dataset.
+  k2<-NULL
+  for(j in 1:length(sv)){
+    k2 <- c(k2, exp(-0.05 * sum((spam[i,-58] - spam[sv[j],-58])^2)))
+  }
+  k<-c(k, k2 %*% co + inte)
+}
+
+pred <- predict(filter3,spam[1:10,-58], type = "decision")
+
+cat("The manual predictions are:\n",k[1:5],"\n",k[5:10],"\n")
+cat("It is", all.equal(k, pred[,1]), "that the manual predictions and the predict are equal\n")
+```
 
 # Assignment 4. Neural networks
 
