@@ -50,7 +50,23 @@ err3
 
 # 1. Which filter do we return to the user ? filter0, filter1, filter2 or filter3? Why?
 
+# Calculate the error as the wrong prediction (not in the diagonal)
+# Filter0 --> Builds filter using training data
+# Filter1 --> Builds filter using training data
+# Filter2 --> Builds filter excluding test data (tr + val)
+# Filter3 --> Builds filter using ALL data (tr + val + test)
+
+# 1, 2 and 3 predict on test. 0 predicts on validation dataset X
+# We should return filter2 as is using a correct procedure and is
+# training the model using the most data.
+
+
 # 2. What is the estimate of the generalization error of the filter returned to the user? err0, err1, err2 or err3? Why?
+
+# The best estimate is err2. The filter is made using both the training and
+# validation dataset (with hyperparams gotten using validation), and
+# calulates the prediction on unseen data (test)
+
 
 # 3. Implementation of SVM predictions.
 
@@ -61,9 +77,9 @@ k<-NULL
 for(i in 1:10){ # We produce predictions for just the first 10 points in the dataset.
   k2<-NULL
   for(j in 1:length(sv)){
-    k2<- # Your code here
+    k2 <- c(k2, exp(-0.05 * sum((spam[i,-58] - spam[sv[j],-58])^2)))
   }
-  k<-c(k, # Your code here)
+  k<-c(k, k2 %*% co + inte)
 }
 k
 predict(filter3,spam[1:10,-58], type = "decision")
