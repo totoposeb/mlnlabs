@@ -31,6 +31,16 @@ knitr::opts_knit$set(root.dir = "..")
 
 ## In neural networks, what do we mean by mini-batch and epoch?
 
+Neural networks are trained with gradient descent, but with a lot of training
+data it is too expensive to compute the exact gradient at every step. Instead,
+at each update the gradient is estimated using only a small part of the training
+data, called a mini-batch (p. 146). Gradient descent with mini-batches is known
+as stochastic gradient descent. A mini-batch usually has $n_b = 10$, $100$ or
+$1000$ data points, and an epoch is a full pass through the data, which takes
+$n/n_b$ iterations. The mini-batches should be picked at random: we shuffle the
+training data, split it into mini-batches, and shuffle it again after every
+epoch (p. 129).
+
 # Assignment 2. Kernel methods
 
 ```{r a2-data}
@@ -99,6 +109,16 @@ legend(
 )
 ```
 
+The figure shows that the neural network learns the sine function well when
+$x \in [0, 10]$. The predictions for the test points (red) are very close to the
+true values (blue) even though the network was trained with only $25$ points.
+The mean squared error (MSE) is
+$`r sprintf("%.4f", mean((predict(nn, train) - train$y)^2))`$ on the train data
+and $`r sprintf("%.4f", mean((pred_test - test$y)^2))`$ on the test data. The
+network predicts well for data it didn't see during training. It helps that the
+$25$ training points are spread throughout the whole interval and that there is
+no noise ($y = \sin(x)$ exactly).
+
 ## 2. Custom activation functions
 ```{r a4-training-2}
 set.seed(12345)
@@ -138,6 +158,48 @@ legend(
 )
 ```
 
+The figure shows that the three activation functions give very different
+results.
+
+**Linear**, $h_1(x) = x$. The network only learns an almost horizontal line: its
+predictions go from $`r round(min(pred_test_linear), 2)`$ to
+$`r round(max(pred_test_linear), 2)`$, and the test MSE is
+$`r round(mean((pred_test_linear - test$y)^2), 3)`$. With the identity as the
+activation function, the network with one hidden layer becomes a linear
+regression model
+$\hat{y} = \mathbf{W}^{(2)}(\mathbf{W}^{(1)}x + \mathbf{b}^{(1)}) + b^{(2)} =
+(\mathbf{W}^{(2)}\mathbf{W}^{(1)})\,x +
+(\mathbf{W}^{(2)}\mathbf{b}^{(1)} + b^{(2)})$. Only a non-linear activation
+function lets a network describe non-linear relationships. Since the training
+minimizes the squared error, the network ends up close to the least squares
+line, around $0$ on $[0, 10]$.
+
+**ReLU**, $h_2(x) = \max(0, x)$. The result is not good (test MSE
+$`r round(mean((pred_test_relu - test$y)^2), 3)`$). The network learns a
+two-part linear function with one change of slope around $x \approx 4.3$, close
+to the first minimum of the sine. With the initial weights `winit`, about half
+of the hidden units get a negative input for all training points, so their
+output is always $0$. The derivative of the ReLU is zero for negative inputs, so
+the weights of these units have zero gradient and never get updated during
+training. For the other half, some are active for all the training points and
+behave like linear functions. Only unit $7$ turns off inside the interval, at
+$x \approx 4.3$, which is where the slope changes. The cost function of a neural
+network is not convex, so the result depends a lot on the initial weights.
+
+**Softplus**, $h_3(x) = \ln(1 + e^x)$. The result is almost as good as with the
+logistic function (test MSE
+$`r sprintf("%.4f", mean((pred_test_softplus - test$y)^2))`$ compared to
+$`r sprintf("%.4f", mean((pred_test - test$y)^2))`$). Softplus looks like a
+smoothed ReLU: it is almost $0$ for very negative inputs and almost $x$ for
+large inputs. Unlike the ReLU, it is curved over its whole domain and its
+derivative, $1/(1 + e^{-x})$, is never zero. The sum of ten smooth curves can
+reproduce the shape of the sine. The most visible differences from the sine are
+close to the first maximum, around $x \approx 1$.
+
+In conclusion, the activation function has to be non-linear to learn the sine
+function. In this problem, the smooth activation functions (logistic and
+softplus) give much better results than the ReLU with this initialization.
+
 ## 3. Predictions on the interval [0, 50]
 ```{r a4-training-3}
 # Gets sample data
@@ -167,6 +229,18 @@ legend(
   col = c("black", "blue", "red"), pch = 1, pt.cex = c(2, 1, 1), bty = "n"
 )
 ```
+
+We can see in the figure above that the results are not so good. In $[0, 10]$,
+where the training data was, the network predicts very well (MSE
+$`r sprintf("%.4f", mean((pred_test_2 - data_2$y)[data_2$X <= 10]^2))`$). From
+$x \approx 10$ on, the predictions move away from the sine, going down and
+settling close to some constant after $x \approx 30$. For $x > 10$ the MSE is
+$`r round(mean((pred_test_2 - data_2$y)[data_2$X > 10]^2), 1)`$.
+
+The network only saw data in $[0, 10]$, and it couldn't see the sine function is
+periodic. The test error from question 1 only shows how well the network does on
+data from the same range as the training data. For $x > 10$ the network has to
+extrapolate, and in question 4 we explain why its output ends up constant.
 
 ## 4. Convergence of the predictions
 ```{r a4-plot-4}
@@ -199,6 +273,31 @@ knitr::kable(
 )
 ```
 
+With one hidden layer of $10$ units and the logistic function as the activation
+function, the network's equation becomes
+$$\hat{y}(x) = b^{(2)} +
+\sum_{k=1}^{10} W_k^{(2)}\,\sigma\!\left(W_k^{(1)} x + b_k^{(1)}\right).$$
+The logistic function $\sigma(z)$ goes to $1$ when $z \to \infty$ and to $0$
+when $z \to -\infty$. As $x$ grows, $W_k^{(1)} x + b_k^{(1)}$ goes to
+$+\infty$ if the weight of $x$ is positive and to $-\infty$ if it is negative.
+So for large $x$ each hidden unit ends up being either $1$ or $0$ (last column
+of the table above), and the output of the network no longer depends on $x$:
+$$\lim_{x \to \infty} \hat{y}(x) =
+b^{(2)} + \sum_{k:\, W_k^{(1)} > 0} W_k^{(2)}.$$
+In our network, the weight of $x$ is positive for units $1$, $2$, $4$, $5$ and
+$10$, so the limit is
+$$-0.152 + (-0.442 + 1.336 - 13.367 - 0.229 + 3.989) = `r round(limit, 3)`,$$
+which is exactly the value the predictions converge to in the figure from
+question 3.
+
+Each sigmoid switches between $0$ and $1$ around the point where its argument is
+zero, $x = -b_k^{(1)}/W_k^{(1)}$, and it changes more slowly when $|W_k^{(1)}|$
+is small. For all units except unit $4$ this point is below $x = 7$, so at
+$x = 10$ they are already close to $0$ or $1$. Unit $4$ switches at
+$x = 3.762/0.325 \approx 11.6$, and since its weight is small ($0.325$), it
+keeps changing until about $x = 25$. Its output weight is also large and
+negative ($-13.367$), so this unit is what makes the predictions drop between
+$x \approx 10$ and $x \approx 25$ in the figure from question 3.
 
 ## 5. Predicting x from sin(x)
 ```{r a4-data-5}
@@ -236,6 +335,20 @@ legend(
   col = c("black", "red"), pch = 1, bty = "n"
 )
 ```
+
+With the default threshold the training did not converge, so we used
+`threshold = 0.1`. The results are bad. The predictions stay between
+$`r round(min(pred_train), 2)`$ and $`r round(max(pred_train), 2)`$, even though
+$x$ goes from $0$ to $10$, and the MSE
+($`r round(mean((pred_train - train$y)^2), 2)`$) is close to the variance of $x$
+($`r round(var(train$y), 2)`$), so the network is only a little better than
+always predicting the mean. This happens because $x$ is not a function of
+$\sin(x)$, but the other way around. Each value of $\sin(x)$ comes from several
+different values of $x$. The network can only give one output for each input,
+and since it's trained with the squared error, it predicts roughly
+$E[x \mid \sin(x)]$, the average of the $x$ values with the same sine. That's
+why the red points in the figure above end up between the branches of black
+points. Training more or using a bigger network wouldn't fix this.
 
 # Appendix: Code
 
