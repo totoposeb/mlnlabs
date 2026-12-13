@@ -17,3 +17,6 @@ renv/python/
 # Sistema
 .DS_Store
 .vscode/
+
+# Claude Code
+CLAUDE.md

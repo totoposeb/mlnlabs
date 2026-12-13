@@ -1,0 +1,178 @@
+---
+title: "Computer Lab Block 2"
+subtitle: "732A99 Machine Learning"
+author: "Giulio Collazuol (giuco986), Valentín Rapetti (marra415), Sebastián Soriano Pérez (sebso409)"
+date: "`r Sys.Date()`"
+output: pdf_document
+header-includes:
+  # Keeps figures and tables where they are in the text instead of floating
+  - \usepackage{float}
+  - \floatplacement{figure}{H}
+  - \floatplacement{table}{H}
+  # Rules (top, middle, bottom) for the LaTeX tables made with kable()
+  - \usepackage{booktabs}
+---
+
+```{r setup, include=FALSE}
+# Code is hidden in the report body and printed in full in the Appendix
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+
+# Run chunks from the lab folder (lab_block2/, one level above report/), as in
+# the other labs. In an R terminal started at the project root, run
+# setwd("lab_block2") first
+knitr::opts_knit$set(root.dir = "..")
+```
+
+# Assignment 1. Ensemble methods
+
+## Random forests for the condition $x_1 < x_2$
+
+## Random forests for the condition $x_1 < 0.5$
+
+## Random forests for the condition $(x_1 < 0.5 \land x_2 < 0.5) \lor (x_1 > 0.5 \land x_2 > 0.5)$
+
+## Questions
+
+### What happens with the mean error rate when the number of trees in the random forest grows? Why?
+
+### The third dataset represents a slightly more complicated classification problem than the first one. Still, you should get better performance for it when using sufficient trees in the random forest. Explain why you get better performance.
+
+# Assignment 2. Mixture models
+
+## EM algorithm for the Bernoulli mixture model
+
+## Results with $M = 2$
+
+## Results with $M = 3$
+
+## Results with $M = 4$
+
+## Comparison of the results
+
+# Assignment 3. Discriminative and generative models
+
+```{r a3-data}
+# Code provided in the instructions (the plot is moved to a3-data-plot)
+library(mvtnorm)
+
+set.seed(123)
+
+N <- 300 # number of training points
+M <- 3000 # number of test points
+D <- 2 # number of dimensions
+tr <- matrix(nrow = N, ncol = D + 1) # training data
+te <- matrix(nrow = M, ncol = D + 1) # test data
+B <- 10 # number of bootstrap samples
+pte <- matrix(nrow = M, ncol = B) # class predictions for the test data from
+# the individual predictors
+
+# producing the training data
+mu1 <- c(0, 0)
+Sigma1 <- matrix(c(5, 1, 1, 5), D, D)
+dat1 <- rmvnorm(n = 1100, mu1, Sigma1)
+mu2 <- c(4, 6)
+Sigma2 <- matrix(c(5, -1, -1, 5), D, D)
+dat2 <- rmvnorm(n = 1100, mu2, Sigma2)
+mu3 <- c(7, 2)
+Sigma3 <- matrix(c(3, 2, 2, 3), D, D)
+dat3 <- rmvnorm(n = 1100, mu3, Sigma3)
+tr[1:100, ] <- c(dat1[1:100, ], rep(1, 100))
+tr[101:200, ] <- c(dat2[1:100, ], rep(2, 100))
+tr[201:300, ] <- c(dat3[1:100, ], rep(3, 100))
+te[1:1000, ] <- c(dat1[101:1100, ], rep(1, 1000))
+te[1001:2000, ] <- c(dat2[101:1100, ], rep(2, 1000))
+te[2001:3000, ] <- c(dat3[101:1100, ], rep(3, 1000))
+
+K <- 3 # number of classes
+pi <- vector(length = K) # mixing coefficients
+mu <- matrix(nrow = K, ncol = D) # class conditional means
+Sigma <- array(dim = c(D, D, K)) # class conditional covariances
+p <- matrix(nrow = M, ncol = K) # posterior class probabilities
+```
+
+```{r a3-data-plot, fig.width=5, fig.height=5, fig.cap="Data generated from the three Gaussian components: class 1 (black), class 2 (red) and class 3 (blue). The first 100 points of each class are used for training and the remaining 1000 for testing."}
+# Plots the generated data of each class (code provided in the instructions)
+plot(dat1, xlim = c(-10, 15), ylim = c(-10, 15))
+points(dat2, col = "red")
+points(dat3, col = "blue")
+```
+
+## Generative model used as a discriminative model
+
+```{r a3-qda}
+# Function to learn the class Gaussians
+learn_qda <- function(data) {
+  for (k in 1:K) {
+    xk <- data[data[, 3] == k, 1:2]
+    pi[k] <- nrow(xk) / nrow(data)
+    mu[k, ] <- colMeans(xk)
+    Sigma[, , k] <- cov(xk)
+  }
+  list(pi = pi, mu = mu, Sigma = Sigma)
+}
+
+model <- learn_qda(tr)
+
+# Function to predict most likely class for each point
+predict_qda <- function(model, x) {
+  for (k in 1:K) {
+    p[, k] <- model$pi[k] * dmvnorm(x, model$mu[k, ], model$Sigma[, , k])
+  }
+  p <- p / rowSums(p)
+  apply(p, 1, which.max)
+}
+
+pred <- predict_qda(model, te[, 1:2])
+
+# Calculates misclassification error
+err_qda <- mean(pred != te[, 3])
+cat("Test misclassification error:", round(err_qda, 4), "\n")
+
+knitr::kable(
+  table(te[, 3], pred),
+  row.names = TRUE,
+  caption = "Confusion matrix on the test data (rows: true class, columns: predicted class)."
+)
+```
+
+
+
+## Bagging
+
+```{r a3-bagging}
+# Returns the mode/majority of a vector (provided in the instructions)
+getmode <- function(v) {
+  uniqv <- unique(v)
+  uniqv[which.max(tabulate(match(v, uniqv)))]
+}
+
+# TODO: For b in 1:B, draw a bootstrap sample of tr (N rows sampled with
+#   replacement, Algorithm 8.1 in the book, p. 194), learn the model of the
+#   previous task from it and store its class predictions for te in pte[, b]
+# TODO: Combine the B predictions by majority vote: getmode() on each row of pte
+# TODO: Compute the misclassification error on the test data and compare it
+#   with the error of the single model
+```
+
+<!-- TODO: Report the test error rate of the bagging model and explain why it
+may not be much better than the single model (bagging reduces variance, p. 192
+and 196). -->
+
+# Assignment 4. Theory
+
+## In an ensemble model, is it true that the larger the number $B$ of ensemble members the more flexible the ensemble model?
+
+## In AdaBoost, what is the loss function used to train the boosted classifier at each iteration?
+
+## Sketch how you would use cross-validation to select the number of components (or clusters) in unsupervised learning of GMMs.
+
+# Appendix: Code
+
+```{r appendix, results="asis"}
+# Prints the code of every chunk (except setup and this one) as its own block,
+# with the chunk label above it
+for (label in setdiff(knitr::all_labels(), c("setup", "appendix"))) {
+  code <- paste(knitr::knit_code$get(label), collapse = "\n")
+  cat("\n\n**", label, "**\n\n```r\n", code, "\n```\n", sep = "")
+}
+```

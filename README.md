@@ -4,6 +4,7 @@
 lab1/       Lab 1 (k-NN, linear/logistic regression)
 lab2/       Lab 2 (regularization, decision trees, PCA)
 lab3/       Lab 3 (kernel methods, SVMs, neural networks)
+lab_block2/ Lab block 2 (ensemble methods, mixture models, generative models)
 renv/       Shared R environment for all labs (renv.lock at the root)
 ```
 
