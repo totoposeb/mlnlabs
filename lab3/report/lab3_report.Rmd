@@ -54,17 +54,212 @@ epoch (p. 129).
 
 ```{r a2-data}
 # The station names have Swedish characters, so the file is read as latin1
-stations <- read.csv("data/stations.csv", fileEncoding = "latin1")
-temps <- read.csv("data/temps50k.csv")
+stations <- read.csv("C://Users//giuli//Downloads//stations.csv", fileEncoding="latin1")
+temps <- read.csv("C://Users//giuli//Downloads//temps50k.csv")
+ts <- merge(stations, temps, by= "station_number")
+```
+The data 5000 observations of temperature measurements at different days and times, in a number of weather stations across Sweden. Using kernel regression we will predict temperatures from 4 am to 24 pm (approximated with 23:59:59 pm) in an interval of two hours for the day 2013-10-15 in a place in southern Sweden of coordinates of longitude and latitude: 14.3243, 57.1627
+```{r a2-initial_values, include=FALSE}
+set.seed(1234567890)
+# Location (longitude, latitude)
+posizione <- c(14.3243, 57.1627)
+# Forecast date
+date <- "2013-10-15"
+# Forecast hours
+times <- c("04:00:00", "06:00:00", "08:00:00",
+           "10:00:00", "12:00:00", "14:00:00",
+           "16:00:00", "18:00:00", "20:00:00",
+           "22:00:00","23:59:59")
+```
+## Kernel widths
+```{r a2-distancies, include=FALSE}
+# circular distance between two days, measured in days
+diffdate <- function(a,b){
+  differenza <- abs(as.numeric(
+    as.Date((format(as.Date(a), "2016-%m-%d")))-as.Date((format(as.Date(b), "2016-%m-%d")))
+    ))
+  return(pmin(differenza,366-differenza+1))
+}
+# circular distance between two times, measured in hours
+difftime_new <- function(a, b) {
+  k <- as.numeric(
+    difftime(
+      strptime(a, format = "%H:%M:%S"),
+      strptime(b, format = "%H:%M:%S"),
+      units = "hours"
+    )
+  )
+  return(pmin(abs(k), 24 - abs(k)))
+}
+
+# distance between two places, given their longitude and latitude, measured in meters 
+diffplace <- function(a,b){
+  return(geosphere::distHaversine(a,b))
+}
 ```
 
-## Kernel widths
+```{r a2-kernels, include=FALSE}
+# gaussian kernel for time distance
+kernelTime <- function(new, data, h){
+  return(
+    exp(-(difftime_new(new,data))^2/(2*h^2)
+        )
+    )
+}
+#gaussian kernel for location distance
+kernelPlace <- function(new, data,h){
+  return(
+    exp(-(diffplace(new,data))^2/(2*h^2)
+    )
+  )
+}
+#gaussian kernel for days distance
+kernelDate <- function(new,data, h){
+  return(
+    exp(-(diffdate(new,data))^2/(2*h^2)
+    )
+  )
+}
+```
+
+For this forecast we will use the following formula: $\hat y (x^*) = \frac{\sum_{i=1}^{n}K(x^*,x)y_i}{\sum_{i=1}^{n}K(x^*,x)}$ where $K(x^*,x)$ is the kernel, obtained with two different methods, the first will be the sum of three gaussian kernels, measuring the distance in position, date and time, the second will be the product of these three kernels. Each gaussian Kernel is calculated according to the following formula: $K(x^*,x)=exp(\frac{-||x^*-x||^2}{2h^2})$ where $h$ is the smoothing coefficient. We will use as smoothing factors for position, date and time respectively 20000 meters, 10 days, three hours. As we can see from the following figure the kernel value drops as the distance increase, for each kernel.
+
+```{r a2-Kernel_distance_plot, fig.cap="Plots of kernel values over distancies"}
+#We assign the values of the smoothing factors
+h_position <- 20000
+h_date <- 10
+h_time <- 3
+par(mfrow=c(1,3))
+
+# Spatial kernel
+distance <- seq(0,500000,1000)
+
+plot(distance/1000,
+     exp(-distance^2/(2*h_position^2)),
+     type="l",
+     col="blue",
+     xlab="Distance (km)",
+     ylab="Kernel value",
+     main="Spatial kernel")
+
+# Date kernel
+days <- seq(0,183,1)
+
+plot(days,
+     exp(-days^2/(2*h_date^2)),
+     type="l",
+     col="red",
+     xlab="Distance (days)",
+     ylab="Kernel value",
+     main="Date kernel")
+
+# Time kernel
+hours <- seq(0,12,0.1)
+
+plot(hours,
+     exp(-hours^2/(2*h_time^2)),
+     type="l",
+     col="darkgreen",
+     xlab="Distance(hours)",
+     ylab="Kernel value",
+     main="Time kernel")
+
+par(mfrow=c(1,1))
+
+
+```
 
 ## Forecast with the sum of the kernels
+```{r as-addictive_kernel_function}
+# The addictive kernel function, obtained removing mesurements posterior to the date we are interested in
+
+tempNew <- function(position,date,time,h_position,h_date,h_time){
+  forecast <- as.POSIXct(
+    paste(date,time),
+    format="%Y-%m-%d %H:%M:%S")
+  measurements <- as.POSIXct(
+    paste(ts$date,ts$time),
+    format="%Y-%m-%d %H:%M:%S")
+  valid <- !is.na(measurements) &
+    measurements < forecast &
+    !is.na(ts$air_temperature)
+  ts_new<- ts[valid,]
+  k_place <- kernelPlace(position,as.matrix(ts_new[,5:4]),h_position)
+  k_date <- kernelDate(date,ts_new$date,h_date)
+  k_time <- kernelTime(time,ts_new$time,h_time)
+  sum_up<- sum((k_place+k_date+k_time)*ts_new$air_temperature)
+  sum_down<- sum(k_place+k_date+k_time)
+  return(sum_up/sum_down)
+}
+```
+
+We will now get the vectors with the predicted temepratures in the addictive kernels model:
+```{r a2-temp_addictive, echo=FALSE}
+# We repeat the function over the times we are interested in and we get the resulting vector
+tempAdd <- c()
+for (i in 1:length(times)){
+  tempAdd <-append(tempAdd, tempNew(posizione,date,times[i],h_position,h_date,h_time))
+}
+tempAdd
+```
+
+And its plot
+
+```{r a2-plot_addictive_temperatures, fig.cap="Predicted temperatures over the day"}
+#Plot of the predicted temperatures over the day, using the addictive model
+plot(tempAdd, type="o",xlab="time", ylab="temperatures" )
+```
+
+We can see that the results are quite reasonable: the temperature has its minimum at 4 am, then increases constantly until 2 pm, to successively decrease during the afternoon and the evining, in corrispondence of the sunset. The values however are not so great: the maximum temperature reached is near 6 degrees which is lower than the mean temperature in southern Sweden during winter which is almost seven degrees.
 
 ## Forecast with the product of the kernels
 
+```{r as-multiplicative_kernel_function}
+# The multiplicative kernel function, obtained removing mesurements posterior to the date we are interested in
+
+tempNewMult <- function(position,date,time,h_position,h_date,h_time){
+  forecast <- as.POSIXct(
+    paste(date,time),
+    format="%Y-%m-%d %H:%M:%S")
+  measurements <- as.POSIXct(
+    paste(ts$date,ts$time),
+    format="%Y-%m-%d %H:%M:%S")
+  valid <- !is.na(measurements) &
+    measurements < forecast &
+    !is.na(ts$air_temperature)
+  ts_new<- ts[valid,]
+  k_place <- kernelPlace(position,as.matrix(ts_new[,5:4]),h_position)
+  k_date <- kernelDate(date,ts_new$date,h_date)
+  k_time <- kernelTime(time,ts_new$time,h_time)
+  sum_up<- sum((k_place*k_date*k_time)*ts_new$air_temperature)
+  sum_down<- sum(k_place*k_date*k_time)
+  return(sum_up/sum_down)
+}
+```
+
+Following the multiplicative model we obtain the following predictions:
+```{r a2-temp_mult, echo=FALSE}
+# We repeat the function over the times we are interested in and we get the resulting vector
+tempMul <- c()
+for (i in 1:length(times)){
+  tempMul <-append(tempMul, tempNewMult(posizione,date,times[i],h_position,h_date,h_time))
+}
+tempMul
+```
+
+And its plot
+
+```{r a2-plot_multiplicative_temperatures, fig.cap="Predicted temperatures over the day using the multiplicative model"}
+#Plot of the predicted temperatures over the day, using the addictive model
+plot(tempMul, type="o",xlab="time", ylab="temperatures" )
+```
+
+The temperatures predicted by the multiplicative model are significantly higher than those obtained with the additive model, although both follow a similar pattern throughout the day. The predicted values appear reasonable for October in Jönköping, with a maximum temperature of approximately 9.5 degrees.
+
 ## Comparison of the two forecasts
+The differences between the predictions of the two models can be explained by the way the kernels are combined. In the additive model, an observation can receive an high weight if at least one of the three kernels has a high value. In contrast, in the multiplicative model, all three kernels must have relatively high values for an observation to receive substantial weight.
+This means that observations recorded at a similar time of day and during a similar period of the year, but at geographically distant locations, such as northern Sweden, can have a significant influence on the additive model. However, their influence on the multiplicative model is much smaller because of the large geographical distance.
+This means that the additive model may be influenced by colder temperatures recorded in northern Sweden, explaining its lower predictions. The multiplicative model gives greater importance to observations that are close in geographical location, date, and time, producing a more localized temperature forecast.
 
 # Assignment 3. Support vector machines
 
