@@ -92,12 +92,31 @@ p <- matrix(nrow = M, ncol = K) # posterior class probabilities
 
 ```{r a3-data-plot, fig.width=5, fig.height=5, fig.cap="Data generated from the three Gaussian components: class 1 (black), class 2 (red) and class 3 (blue). The first 100 points of each class are used for training and the remaining 1000 for testing."}
 # Plots the generated data of each class (code provided in the instructions)
-plot(dat1, xlim = c(-10, 15), ylim = c(-10, 15))
+plot(dat1,
+  xlim = c(-10, 15), ylim = c(-10, 15),
+  xlab = expression(x[1]), ylab = expression(x[2])
+)
 points(dat2, col = "red")
 points(dat3, col = "blue")
 ```
 
 ## Generative model used as a discriminative model
+
+We used a Gaussian mixture model (GMM), a generative model that describes the
+joint distribution $p(\mathbf{x}, y) = p(\mathbf{x} \mid y) \, p(y)$ and assumes
+the points of each class come from a Gaussian distribution. We estimated the
+proportion $\pi_k$, the mean vector $\boldsymbol{\mu}_k$ and the covariance
+matrix $\boldsymbol{\Sigma}_k$ of each class $k$ with the training data. To turn
+it into a discriminative model, we calculated the probability of each class
+given a point:
+
+$$p(y = k \mid \mathbf{x}) =
+\frac{\pi_k \, f_k(\mathbf{x})}{\sum_{j=1}^{3} \pi_j \, f_j(\mathbf{x})},$$
+
+where $f_k(\mathbf{x})$ is the Gaussian density with mean $\boldsymbol{\mu}_k$
+and covariance $\boldsymbol{\Sigma}_k$. The predicted class is the one with the
+highest probability. This method is known as quadratic discriminant analysis
+(QDA).
 
 ```{r a3-qda}
 # Function to learn the class Gaussians
@@ -135,9 +154,18 @@ knitr::kable(
 )
 ```
 
-
+The test misclassification error is equal to $0.0907$ ($272$ of the $3000$
+points). Looking at the confusion matrix, almost half of these errors ($130$)
+are between classes $2$ and $3$. Class $2$ has the highest error at $0.124$,
+while class $3$ has the lowest at $0.062$. This is due to the overlap between
+the classes we can see in the figure above, as some points fall in a region
+where another class is more likely.
 
 ## Bagging
+
+We trained $B = 10$ QDA models, each one on a bootstrap sample of the training
+data ($300$ points drawn with replacement). The predicted class for each test
+point is the one with the most votes among the ten models.
 
 ```{r a3-bagging}
 # Returns the mode/majority of a vector (provided in the instructions)
@@ -146,17 +174,79 @@ getmode <- function(v) {
   uniqv[which.max(tabulate(match(v, uniqv)))]
 }
 
-# TODO: For b in 1:B, draw a bootstrap sample of tr (N rows sampled with
-#   replacement, Algorithm 8.1 in the book, p. 194), learn the model of the
-#   previous task from it and store its class predictions for te in pte[, b]
-# TODO: Combine the B predictions by majority vote: getmode() on each row of pte
-# TODO: Compute the misclassification error on the test data and compare it
-#   with the error of the single model
+# Trains bootstrap models and predicts test data with them
+set.seed(123)
+for (b in 1:B) {
+  idx <- sample(1:N, replace = TRUE)
+  model_b <- learn_qda(tr[idx, ])
+  pte[, b] <- predict_qda(model_b, te[, 1:2])
+}
+
+# Gets majority vote predictions
+pred_bagging <- apply(pte, 1, getmode)
+
+# Calculates misclassification error
+err_bagging <- mean(pred_bagging != te[, 3])
+cat("Test misclassification error (bagging):", round(err_bagging, 4), "\n")
+
+# Shows the mean error of the bootstrap models and how often they all agree
+n_agree <- sum(apply(pte, 1, function(v) length(unique(v)) == 1))
+cat("Mean test error of the bootstrap models:", round(mean(pte != te[, 3]), 4), "\n")
+cat("Test points where all models agree:", n_agree, "\n")
+
+knitr::kable(
+  table(te[, 3], pred_bagging),
+  row.names = TRUE,
+  caption = "Confusion matrix on the test data (rows: true class, columns: predicted class with bagging)."
+)
 ```
 
-<!-- TODO: Report the test error rate of the bagging model and explain why it
-may not be much better than the single model (bagging reduces variance, p. 192
-and 196). -->
+The test error with bagging is equal to $0.0930$ ($279$ of the $3000$ points),
+slightly higher than the $0.0907$ of the single model. The mean test error of
+the ten bootstrap models is $0.0956$, so bagging does improve its base models,
+but not enough to beat the single model trained on the original data.
+
+Bagging reduces the variance of the base model without increasing its bias, so
+it works best for flexible models with high variance. Our QDA model only has a
+few parameters per class, so its variance and its risk of overfitting are
+already low. The ten models are trained on samples of the same data, so their
+predictions are correlated, and variance cannot be reduced too much. They are
+also very similar, as all of them predict the same class for $2807$ of the
+$3000$ test points. The bias is low as well, as each class really comes from a
+Gaussian distribution. Most of the error comes from the overlap between the
+classes.
+
+In the figure below, we can see both models split the plane into almost the same
+regions. The predicted classes do not overlap like the true ones, so the points
+that fall in the region of another class are misclassified.
+
+```{r a3-data-plot-final, fig.width=10, fig.height=3.8, fig.cap="Test data colored by true class (left), class predicted by the single QDA model (center) and class predicted by bagging (right). Class 1 is black, class 2 is red and class 3 is blue."}
+# Plots the test data colored by true class, QDA prediction and bagging
+# prediction, side by side
+par(mfrow = c(1, 3), mar = c(4.1, 4.1, 2.6, 0.6), pty = "s")
+cols <- adjustcolor(c("black", "red", "blue"), alpha.f = 0.5)
+
+plot(te[te[, 3] == 1, 1:2],
+  pch = 16, cex = 0.4, col = cols[1], xlim = c(-10, 15), ylim = c(-10, 15),
+  xlab = expression(x[1]), ylab = expression(x[2]), main = "True classes"
+)
+points(te[te[, 3] == 2, 1:2], pch = 16, cex = 0.4, col = cols[2])
+points(te[te[, 3] == 3, 1:2], pch = 16, cex = 0.4, col = cols[3])
+
+plot(te[pred == 1, 1:2],
+  pch = 16, cex = 0.4, col = cols[1], xlim = c(-10, 15), ylim = c(-10, 15),
+  xlab = expression(x[1]), ylab = expression(x[2]), main = "Single model (QDA)"
+)
+points(te[pred == 2, 1:2], pch = 16, cex = 0.4, col = cols[2])
+points(te[pred == 3, 1:2], pch = 16, cex = 0.4, col = cols[3])
+
+plot(te[pred_bagging == 1, 1:2],
+  pch = 16, cex = 0.4, col = cols[1], xlim = c(-10, 15), ylim = c(-10, 15),
+  xlab = expression(x[1]), ylab = expression(x[2]), main = "Bagging"
+)
+points(te[pred_bagging == 2, 1:2], pch = 16, cex = 0.4, col = cols[2])
+points(te[pred_bagging == 3, 1:2], pch = 16, cex = 0.4, col = cols[3])
+```
 
 # Assignment 4. Theory
 
@@ -165,6 +255,13 @@ and 196). -->
 ## In AdaBoost, what is the loss function used to train the boosted classifier at each iteration?
 
 ## Sketch how you would use cross-validation to select the number of components (or clusters) in unsupervised learning of GMMs.
+
+First, we randomly split the data into $k$ batches of similar size (p. 73). For
+each candidate number of clusters $M$, we train the GMM on $k-1$ batches and
+calculate the log-likelihood of the remaining one, repeating this until every
+batch has been used once for validation. Finally, we choose the $M$ with the
+highest average validation log-likelihood and train the GMM again on all the
+data (p. 296).
 
 # Appendix: Code
 
