@@ -183,16 +183,251 @@ Therefore, with a sufficient number of trees, we expect the classifier to achiev
 predictions and better generalization performance.
 
 # Assignment 2. Mixture models
+Our task is to implement the Expectation-Maximization (EM) algorithm for a Bernoulli mixture model.
+We begin by generating the dataset X, consisting of 1,000 observations, each with 10 dimensions. Each observation belongs to one of three classes, denoted by m, with an equal class probability of 1/3. 
+We first define the true conditional distributions,  which are illustrated in the figure below. We then assign each observation to a class and generate its binary values according to the corresponding conditional distribution.
+
+```{r a-2-data, fig.width=5, fig.height=5, fig.cap="True conditional probabilities for each class across the 10 dimensions. Blue represents the first class, red the second, and green the third.", echo = FALSE}
+set.seed(1234567890)
+max_it <- 100 # max number of EM iterations
+min_change <- 0.1 # min change in log lik between two consecutive iterations
+n=1000 # number of training points
+D=10 # number of dimensions
+x <- matrix(nrow=n, ncol=D) # training data
+true_pi <- vector(length = 3) # true mixing coefficients
+true_mu <- matrix(nrow=3, ncol=D) # true conditional distributions
+true_pi=c(1/3, 1/3, 1/3)
+true_mu[1,]=c(0.5,0.6,0.4,0.7,0.3,0.8,0.2,0.9,0.1,1)
+true_mu[2,]=c(0.5,0.4,0.6,0.3,0.7,0.2,0.8,0.1,0.9,0)
+true_mu[3,]=c(0.5,0.5,0.5,0.5,0.5,0.5,0.5,0.5,0.5,0.5)
+plot(true_mu[1,], type="o", col="blue", ylim=c(0,1),, xlab="dimension index", ylab="probability")
+points(true_mu[2,], type="o", col="red")
+points(true_mu[3,], type="o", col="green")
+
+# Producing the training data
+for(i in 1:n) {
+  m <- sample(1:3,1,prob=true_pi)
+  for(d in 1:D) {
+    x[i,d] <- rbinom(1,1,true_mu[m,d])
+  }
+}
+```
 
 ## EM algorithm for the Bernoulli mixture model
+We now implement the EM algorithm using a model with three clusters.
+We begin by randomly initializing the parameters to be estimated: the class probabilities (mixing coefficients) and the conditional distributions. Their initial values are reported below.
+
+```{r a2-initialising, echo=FALSE}
+M=3 # number of clusters
+w <- matrix(nrow=n, ncol=M) # weights
+pi <- vector(length = M) # mixing coefficients
+mu <- matrix(nrow=M, ncol=D) # conditional distributions
+llik <- vector(length = max_it) # log likelihood of the EM iterations
+
+# Random initialization of the parameters
+pi <- runif(M,0.49,0.51)
+pi <- pi / sum(pi)
+for(m in 1:M) {
+  mu[m,] <- runif(D,0.49,0.51)
+}
+pi
+mu
+```
+
+We now implement the algorithm. At each iteration, we report the log-likelihood value. We also present a plot of the log-likelihood over the iterations and a graph showing the estimated conditional distributions for each class.
+
+```{r a2-algorithmM3,  echo=FALSE}
+for(it in 1:max_it) {
+  # E-step: Computation of the weights and the log likehood,
+  #before normalizing the weights
+  for (i in 1:n){
+    for(m in 1:M){
+      w[i,m] = pi[m]*(prod(mu[m,]^x[i,] * 
+                             (1-mu[m,])^(1-x[i,])))
+    }
+    # Calculate log likelihood before normalization
+    if(i == 1) {
+      LL <- 0
+    }
+    # as the Likehood is the sum of the logs
+    LL <- LL + log(sum(w[i,]))
+    w[i,] <- w[i,]/sum(w[i,])
+  }
+  #Log likelihood vector.
+  llik[it]<- LL
+  cat("iteration: ", it, "log likelihood: ", llik[it], "\n")
+  flush.console()
+  # Stop if the log likelihood has not changed significantly
+  # Your code here
+  if (it>1 && abs(llik[it]-llik[it-1])<min_change){
+    break
+  }
+  #M-step: ML parameter estimation from the data and weights
+  for(m in 1:M) {
+    pi[m] <- sum(w[,m]) / n
+  }
+  for(m in 1:M) {
+    for(d in 1:D) {
+      mu[m,d] <- sum(w[,m] * x[,d]) /
+        sum(w[,m])
+    }
+  }
+}
+```
+
+```{r a3-loglikM3, fig.cap="Log likehood value over iterations", echo=FALSE}
+plot(llik[1:it], type="o")
+```
+
+```{r a3-plotM3, fig.cap="Estimated conditional probabilities for each class, for each dimension, blue for the first class, red for the second, green for the third", echo=FALSE}
+plot(mu[1,], type="o", col="blue", ylim=c(0,1), xlab="dimension index", ylab="probability")
+  points(mu[2,], type="o", col="red")
+  points(mu[3,], type="o", col="green")
+  #points(mu[4,], type="o", col="yellow")
+
+```
+
+As we can see, the algorithm performs as expected. The log-likelihood increases with each iteration until the change between consecutive iterations becomes sufficiently small to satisfy the stopping criterion. Furthermore, the estimated parameters are reasonably close to their true values.
+The estimated class probabilities and conditional distributions are reported below.
+
+```{r a2-resultsM3, echo=FALSE}
+pi
+mu
+```
 
 ## Results with $M = 2$
+We will now try a model with two clusters, below we can see the final value of the log likehood and the graph of the conditional probabilities.
 
-## Results with $M = 3$
+```{r a2-resultsM2, echo=FALSE}
+set.seed(12345)
+M=2 # number of clusters
+w <- matrix(nrow=n, ncol=M) # weights
+pi <- vector(length = M) # mixing coefficients
+mu <- matrix(nrow=M, ncol=D) # conditional distributions
+llik <- vector(length = max_it) # log likelihood of the EM iterations
+
+# Random initialization of the parameters
+pi <- runif(M,0.49,0.51)
+pi <- pi / sum(pi)
+for(m in 1:M) {
+  mu[m,] <- runif(D,0.49,0.51)
+}
+for(it in 1:max_it) {
+  # E-step: Computation of the weights and the log likehood,
+  #before normalizing the weights
+  for (i in 1:n){
+    for(m in 1:M){
+      w[i,m] = pi[m]*(prod(mu[m,]^x[i,] * 
+                             (1-mu[m,])^(1-x[i,])))
+    }
+    # Calculate log likelihood before normalization
+    if(i == 1) {
+      LL <- 0
+    }
+    # as the Likehood is the sum of the logs
+    LL <- LL + log(sum(w[i,]))
+    w[i,] <- w[i,]/sum(w[i,])
+  }
+  #Log likelihood vector.
+  llik[it]<- LL
+  # Stop if the log likelihood has not changed significantly
+  # Your code here
+  if (it>1 && abs(llik[it]-llik[it-1])<min_change){
+    break
+  }
+  #M-step: ML parameter estimation from the data and weights
+  for(m in 1:M) {
+    pi[m] <- sum(w[,m]) / n
+  }
+  for(m in 1:M) {
+    for(d in 1:D) {
+      mu[m,d] <- sum(w[,m] * x[,d]) /
+        sum(w[,m])
+    }
+  }
+}
+cat("iteration: ", it, "log likelihood: ", llik[it], "\n")
+```
+
+```{r a2-plotM2, fig.cap="Estimated conditional probabilities for each class, in a two clusters model, for each dimension, blue for the first class, red for the second", echo=FALSE}
+plot(mu[1,], type="o", col="blue", ylim=c(0,1), xlab="dimension index", ylab="probability")
+  points(mu[2,], type="o", col="red")
+  #points(mu[3,], type="o", col="green")
+  #points(mu[4,], type="o", col="yellow")
+
+```
+
+We can see that the final value of the log likehood is less than the one of the model with M=3 and even worrse the model is unable to distinguish between the two clusters: they have almost the same conditional probability for each dimension.
+From the fact that the algorithm stops at the third iteration we think that the model is not able to update the initial conditional probabilities that we assigned and that almost do not change in the final estimation.
 
 ## Results with $M = 4$
 
+Finally, we consider a model with four clusters and examine its final log likelihood and estimated conditional distributions.
+
+```{r a2-resultsM4, echo=FALSE}
+set.seed(12345)
+M=4 # number of clusters
+w <- matrix(nrow=n, ncol=M) # weights
+pi <- vector(length = M) # mixing coefficients
+mu <- matrix(nrow=M, ncol=D) # conditional distributions
+llik <- vector(length = max_it) # log likelihood of the EM iterations
+
+# Random initialization of the parameters
+pi <- runif(M,0.49,0.51)
+pi <- pi / sum(pi)
+for(m in 1:M) {
+  mu[m,] <- runif(D,0.49,0.51)
+}
+for(it in 1:max_it) {
+  # E-step: Computation of the weights and the log likehood,
+  #before normalizing the weights
+  for (i in 1:n){
+    for(m in 1:M){
+      w[i,m] = pi[m]*(prod(mu[m,]^x[i,] * 
+                             (1-mu[m,])^(1-x[i,])))
+    }
+    # Calculate log likelihood before normalization
+    if(i == 1) {
+      LL <- 0
+    }
+    # as the Likehood is the sum of the logs
+    LL <- LL + log(sum(w[i,]))
+    w[i,] <- w[i,]/sum(w[i,])
+  }
+  #Log likelihood vector.
+  llik[it]<- LL
+  # Stop if the log likelihood has not changed significantly
+  # Your code here
+  if (it>1 && abs(llik[it]-llik[it-1])<min_change){
+    break
+  }
+  #M-step: ML parameter estimation from the data and weights
+  for(m in 1:M) {
+    pi[m] <- sum(w[,m]) / n
+  }
+  for(m in 1:M) {
+    for(d in 1:D) {
+      mu[m,d] <- sum(w[,m] * x[,d]) /
+        sum(w[,m])
+    }
+  }
+}
+cat("iteration: ", it, "log likelihood: ", llik[it], "\n")
+```
+
+```{r a2-plotM4, fig.cap="Estimated conditional probabilities for each class, in a four clusters model, for each dimension, blue for the first class, red for the second, green for the third and yellow for the fourth", echo=FALSE}
+plot(mu[1,], type="o", col="blue", ylim=c(0,1), xlab="dimension index", ylab="probability")
+  points(mu[2,], type="o", col="red")
+  points(mu[3,], type="o", col="green")
+  points(mu[4,], type="o", col="yellow")
+
+```
+
+The model appears to identify two of the original clusters correctly: the second and fourth estimated clusters resemble the first and third true clusters. The remaining two estimated clusters appear to split the true second cluster into two separate components.
+
 ## Comparison of the results
+
+Comparing the three models, we observe that the model with M=2 performs worse, achieving a lower log-likelihood and failing to distinguish between the two estimated clusters; the model underfits the data, as it cannot capture the underlying structure. The model with M=4 achieves a slightly higher log-likelihood than the model with M=3. However, this improvement comes at the cost of additional complexity and may indicate overfitting, since the data were originally generated from three clusters.
 
 # Assignment 3. Discriminative and generative models
 
@@ -404,6 +639,9 @@ sufficiently large number of ensemble members has been included, adding more gen
 additional improvement.(p. 197, 198)
 
 ## In AdaBoost, what is the loss function used to train the boosted classifier at each iteration?
+
+In AdaBoost, we use, as a loss function to train the boosted classifier, the exponential loss $L(y*f(x))= \exp(-y*f(x))$
+where y is the class value and f(x) is the weighted sum of the predictions made by the weak classifiers.
 
 ## Sketch how you would use cross-validation to select the number of components (or clusters) in unsupervised learning of GMMs.
 
